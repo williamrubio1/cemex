@@ -255,3 +255,13 @@ ON DUPLICATE KEY UPDATE codigo = VALUES(codigo);
 -- Migración 006: el recordatorio va a toda la base que recibió la invitación (no exige registro)
 UPDATE campanas SET tipo = 'invitacion', origen_campana_id = NULL, nombre = 'Recordatorio seminarios diciembre 2026'
  WHERE codigo = 'recordatorio-interesados-2026';
+
+-- ---------- Navieros: Máster Class Régimen Sancionatorio (migración 007) ----------
+INSERT INTO campanas (codigo, tipo, origen_campana_id, nombre, plantilla, idioma, variables,
+                      seminario, fechas, horario, url_inscripcion, detalle, activa)
+VALUES ('navieros-regimen-sancionatorio-2026', 'invitacion', NULL,
+        'Navieros - Máster Class Régimen Sancionatorio 2026', 'cetex_info_regimen_sancionatorio', 'es_CO', 'nombre',
+        'Máster Class Nuevo Régimen Sancionatorio (Ley 2586 de 2026)', 'Dic 3', '5:00 a 9:00 p. m.',
+        'https://wa.me/573142511033?text=Hola%2C%20recib%C3%AD%20la%20informaci%C3%B3n%20de%20la%20M%C3%A1ster%20Class%20del%20Nuevo%20R%C3%A9gimen%20Sancionatorio%20y%20tengo%20una%20consulta.',
+        NULL, 0)
+ON DUPLICATE KEY UPDATE codigo = VALUES(codigo);

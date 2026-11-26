@@ -22,6 +22,11 @@
  *               corporativo: valor por participante + datos para la cotización [Hablar con asesor]
  *
  *   Valores, medios de pago y fichas de las capacitaciones: src/oferta.js.
+ *   Solo se ofrecen las capacitaciones vigentes (hasta su última sesión).
+ *
+ *   Campaña de UNA capacitación (plantilla en O.cursoDeCampana, ej. sector naviero): el bot
+ *   solo habla de ella; lo que la persona escriba va al asesor. Sin valor (Máster Class):
+ *   "Quiero participar" también va al asesor, que da el precio por WhatsApp.
  *
  *   Clasificación: caliente (D = ahora) · interesado (D = más info / opciones para empresa)
  *                  · potencial (no llegó a D). `corporativo` = empresa o varias personas.
@@ -40,24 +45,13 @@ const WA_ASESOR = 'https://wa.me/' + String(process.env.CLIENTE_WHATSAPP || '573
 
 // ─── Contenido de la campaña ────────────────────────────────
 
-const OFERTA = [
-  '📚 *Seminario: Cierre Contable y Fiscal con IA y sin IA*',
-  '📅 23, 25 y 26 de noviembre',
-  '🕔 5:00 p. m. a 9:00 p. m.',
-  '',
-  '🛠️ *Taller práctico: SAGRILAFT y PTEE*',
-  '📅 5 y 12 de diciembre',
-  '🕖 7:00 a. m. a 1:00 p. m.',
-  '',
-  '⚖️ *Máster Class: Nuevo Régimen Sancionatorio*',
-  '📅 3 de diciembre',
-  '🕔 5:00 p. m. a 9:00 p. m.',
-].join('\n');
+/** Capacitaciones vigentes (las que ya pasaron no se muestran). */
+const oferta = () => O.cursosDe(null).map((c) => `${c.icono} *${c.titulo}*\n📅 ${c.fechas}\n🕔 ${c.horario}`).join('\n\n');
 
 const bienvenida = (primer) =>
   `¡Hola${primer ? ', ' + primer : ''}! 👋 Bienvenido(a) a ${MARCA}.\n` +
   'Nos alegra que estés interesado(a) en fortalecer tus conocimientos y actualizarte profesionalmente.\n\n' +
-  `Tenemos dos excelentes opciones de formación:\n\n${OFERTA}`;
+  `Estas son nuestras próximas capacitaciones:\n\n${oferta()}`;
 
 const despedida = () => `¡En ${MARCA} seguimos impulsando tu crecimiento profesional!\n🌐 ${WEB} · 📞 ${TELEFONO}`;
 
@@ -253,6 +247,7 @@ const RE_NO_APLICA = /^(no aplica|n a|na|ninguna|ninguno|no tengo|no trabajo|ind
 function botonPlantilla(entrada) {
   const t = `${entrada.payload || ''} ${entrada.titulo || ''}`;
   if (/no deseo|no recibir|no me interesa|opt_?out|baja/i.test(t)) return 'opt_out';
+  if (/asesor|hablar/i.test(t)) return 'hablar'; // respuesta rápida "Hablar con (un) asesor"
   if (/m[aá]s info|informaci[oó]n|mas_info/i.test(t)) return 'mas_info';
   if (/participar|inscrib/i.test(t)) return 'participar';
   return 'texto';
@@ -319,6 +314,11 @@ function decidir({ contacto, campana, registro, origen = null, entrada, url, enl
     return n ? N.tipoTitulo(String(n).split(' ')[0]) : '';
   };
 
+  // Campaña de una sola capacitación (ej. Máster Class para el sector naviero): solo se habla de ella.
+  const foco = campana?.tipo !== 'seguimiento' ? O.cursoDeCampana(campana) : null;
+  const cursosPara = (interes) => (foco ? [foco] : O.cursosDe(interes));
+  const conValor = (cursos) => cursos.some((c) => c.valor);
+
   // ── Información y pago ──
   /**
    * Información de las capacitaciones: solo el PDF de cada una (ya trae todo) y, si se piden,
@@ -326,20 +326,30 @@ function decidir({ contacto, campana, registro, origen = null, entrada, url, enl
    */
   function infoCursos(cursos, pie, lista) {
     cursos.forEach(documento);
-    if (lista) botones(pie, lista);
+    if (lista) botones(typeof pie === 'function' ? pie(cursos) : pie, lista);
   }
-  const PIE_INFO = '¿Te gustaría inscribirte? Toca *Quiero participar* para ver las formas de pago, o *Hablar con asesor* si tienes alguna duda.';
+  const PIE_INFO = (cursos) =>
+    conValor(cursos)
+      ? '¿Te gustaría inscribirte? Toca *Quiero participar* para ver las formas de pago, o *Hablar con asesor* si tienes alguna duda.'
+      : '¿Te gustaría inscribirte? Toca *Quiero participar* o *Hablar con asesor* y un asesor te confirma el valor y la inscripción.';
   const BOTONES_INFO = [BTN.pagar, BTN.hablar];
 
   /** Valor + medios de pago [Inscribirme en línea] y envío del comprobante [Enviar comprobante]. */
   function pasosPago(cursos, encabezado) {
+    // Sin valor en el chat (Máster Class): el asesor da el precio y acompaña la inscripción por WhatsApp.
+    if (!conValor(cursos)) {
+      const n = primer();
+      const cual = cursos.length === 1 ? ` en ${cursos[0].frase}` : '';
+      cta(`¡Con gusto${n ? ', ' + n : ''}! 🙌 Un asesor de ${MARCA} te confirma el valor y te ayuda con tu inscripción${cual}. Escríbele aquí:`);
+      return;
+    }
     cta(O.inscripcion(cursos, encabezado), BTN.web, enlaces.web || O.PAGO.web);
     cta(`${O.comprobante()}\n\n${despedida()}`, BTN.comprobante, enlaces.comprobante || O.waComprobante());
   }
 
   /** Cierre según el registro: cotización con el asesor (corporativo) o pasos de pago (individual). */
   function pago(a, encabezado, { conInfo = false } = {}) {
-    const cursos = O.cursosDe(a.interes);
+    const cursos = cursosPara(a.interes);
     if (esCorporativo(a)) {
       cta(O.cotizacion(cursos, `${encabezado}\nComo es una inscripción empresarial, un asesor de ${MARCA} te prepara la cotización.`));
       return;
@@ -420,8 +430,8 @@ function decidir({ contacto, campana, registro, origen = null, entrada, url, enl
   // Número que no está en la base (y no se pudo registrar): se le atiende sin guardar nada.
   if (!contacto) {
     if (intencion === 'opt_out') return fin();
-    if (intencion === 'mas_info') infoCursos(O.cursosDe(null), PIE_INFO, BOTONES_INFO);
-    else if (intencion === 'pagar' || intencion === 'participar') pasosPago(O.cursosDe(null), '¡Perfecto! 🙌 Así te inscribes:');
+    if (intencion === 'mas_info') infoCursos(cursosPara(null), PIE_INFO, BOTONES_INFO);
+    else if (intencion === 'pagar' || intencion === 'participar') pasosPago(cursosPara(null), '¡Perfecto! 🙌 Así te inscribes:');
     else if (intencion === 'hablar') asesor();
     else cta(`${bienvenida('')}\n\nToca el botón para hablar con un asesor e inscribirte.`);
     return fin();
@@ -506,14 +516,14 @@ function decidir({ contacto, campana, registro, origen = null, entrada, url, enl
     }
     if (!r || r.paso !== 'fin') Object.assign(cambios, { paso: 'inicio', pendiente: null });
     if (r?.paso === 'fin') pago(r, `¡Perfecto${saludo()}! 🙌`); // corporativo -> cotización
-    else pasosPago(O.cursosDe(r?.interes), `¡Perfecto${saludo()}! 🙌 Así te inscribes:`);
+    else pasosPago(cursosPara(r?.interes), `¡Perfecto${saludo()}! 🙌 Así te inscribes:`);
     return fin();
   }
 
   // ── Registro completo ──
   if (r && r.paso === 'fin') {
     const ya = `Ya tenemos tus datos${primer() ? ', ' + primer() : ''} ✅.`;
-    if (intencion === 'mas_info') infoCursos(O.cursosDe(r.interes));
+    if (intencion === 'mas_info') infoCursos(cursosPara(r.interes));
     cta(`${ya}\nSi ya pagaste, envía el comprobante a ${CORREO} o por WhatsApp a un asesor de ${MARCA}. Para cualquier duda, escríbele aquí:`);
     return fin();
   }
@@ -524,7 +534,15 @@ function decidir({ contacto, campana, registro, origen = null, entrada, url, enl
       respuesta = 'mas_info';
       contactoCambios.estado = 'interesado';
       cambios.paso = 'inicio';
-      infoCursos(O.cursosDe(null), PIE_INFO, BOTONES_INFO);
+      infoCursos(cursosPara(null), PIE_INFO, BOTONES_INFO);
+    } else if (foco) {
+      // Campaña de una capacitación: lo que escriba (dudas, valor, inscripción) lo atiende el asesor.
+      respuesta = 'texto';
+      if (!r) cambios.paso = 'inicio';
+      cta(
+        `¡Hola${saludo()}! 👋 Gracias por escribirnos. Un asesor de ${MARCA} resuelve tus inquietudes sobre ` +
+          `${foco.frase} y te ayuda con tu inscripción. Escríbele aquí:`
+      );
     } else if (!r) {
       respuesta = 'texto';
       cambios.paso = 'inicio';

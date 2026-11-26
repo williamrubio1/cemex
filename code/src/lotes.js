@@ -39,6 +39,20 @@ const lista = (v) =>
     .map((s) => String(s).trim())
     .filter(Boolean)
     .slice(0, 300);
+/** "aduan, comercio exterior, importa" -> ['aduan', 'comercio exterior', 'importa'] (máx. 30). */
+const palabras = (s) =>
+  String(s || '')
+    .split(',')
+    .map((x) => x.trim())
+    .filter(Boolean)
+    .slice(0, 30);
+/** Columna que contiene CUALQUIERA de las palabras: (col LIKE ? OR col LIKE ? …). */
+function contieneAlguna(where, params, col, texto) {
+  const p = palabras(texto);
+  if (!p.length) return;
+  where.push('(' + p.map(() => `${col} LIKE ?`).join(' OR ') + ')');
+  params.push(...p.map((x) => `%${x}%`));
+}
 
 function normalizarFiltros(f = {}) {
   const cantidad = parseInt(f.cantidad, 10);
@@ -46,8 +60,9 @@ function normalizarFiltros(f = {}) {
     hojas: lista(f.hojas),
     ciudades: lista(f.ciudades),
     empresas: lista(f.empresas),
-    empresaContiene: String(f.empresaContiene || '').trim().slice(0, 100),
-    seminario: String(f.seminario || '').trim().slice(0, 100),
+    // Varias palabras separadas por coma: basta con que contenga una.
+    empresaContiene: String(f.empresaContiene || '').trim().slice(0, 500),
+    seminario: String(f.seminario || '').trim().slice(0, 500),
     soloNuevos: bool(f.soloNuevos),
     conNombre: bool(f.conNombre),
     conCorreo: bool(f.conCorreo),
@@ -126,14 +141,8 @@ function candidatos(campana, f) {
       where.push(`k.empresa IN (${f.empresas.map(() => '?').join(', ')})`);
       params.push(...f.empresas);
     }
-    if (f.empresaContiene) {
-      where.push('k.empresa LIKE ?');
-      params.push(`%${f.empresaContiene}%`);
-    }
-    if (f.seminario) {
-      where.push('k.seminarios_previos LIKE ?');
-      params.push(`%${f.seminario}%`);
-    }
+    contieneAlguna(where, params, 'k.empresa', f.empresaContiene);
+    contieneAlguna(where, params, 'k.seminarios_previos', f.seminario);
     if (f.soloNuevos) where.push("k.estado = 'no_contactado'");
     if (f.conNombre) where.push('k.primer_nombre IS NOT NULL');
     if (f.conCorreo) where.push('k.correo IS NOT NULL');

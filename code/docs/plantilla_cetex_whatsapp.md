@@ -122,3 +122,28 @@ Alternativa sin medición (URL estática): `https://cetex.soluctiasas.com/c/reco
 Meta no acepta enlaces directos a WhatsApp (wa.me) en los botones.
 
 WhatsApp solo deja el mensaje **escrito**: la persona debe tocar *Enviar* para que le llegue a la asesora.
+
+## `cetex_info_regimen_sancionatorio` (campaña `navieros-regimen-sancionatorio-2026`, migración 007)
+
+Categoría **Marketing** · Spanish (COL) `es_CO` · variable `{{nombre}}`. Encabezado: **Imagen**
+(`public/docs/encabezados/cetex_info_regimen_sancionatorio.jpeg`, la pieza de la Máster Class).
+
+```
+Hola, {{nombre}}. CETEX te invita a la Máster Class Cómo va la implementación del Nuevo Régimen Sancionatorio (Ley 2586 de 2026), dirigida al sector naviero y de comercio exterior.
+
+📅 3 de diciembre · 5:00 a 9:00 p. m. · Virtual
+
+Si tienes alguna inquietud, con gusto te atendemos por WhatsApp.
+```
+Pie: `cetex.com.co`. Botones: `Hablar con un asesor` (URL) · `No deseo recibir mensajes` (respuesta rápida).
+
+URL del botón: dinámica `https://cetex.soluctiasas.com/r/{{1}}` (mide el clic) o estática
+`https://cetex.soluctiasas.com/c/navieros-regimen-sancionatorio-2026`.
+
+En esta campaña el bot **solo habla de la Máster Class** (`CURSO_DE_PLANTILLA` en `src/oferta.js`) y
+**no muestra precio**: lo que la persona escriba recibe el enlace al WhatsApp del asesor, que da el valor.
+
+Público (sin campo de profesión): en `/envios` → *Seminario previo contiene*, varias palabras
+separadas por coma, p. ej. `aduan, comercio exterior, importa, franca, arancel, arencel, incoterms,
+transporte, logistic, cadena de abastec, plan vallejo, certificados de origen, negocios internacionales,
+oea, empaques` (≈ 876 contactos en nov. 2026, sin bajas ni números sin WhatsApp).

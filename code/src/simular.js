@@ -9,6 +9,10 @@
 
 const { decidir, respuestaFinal } = require('./conversacion');
 
+// Fecha fija: las capacitaciones se ocultan tras su última sesión (src/oferta.js) y las
+// comprobaciones no deben cambiar con el calendario.
+process.env.OFERTA_HOY = '2026-11-20';
+
 const CAMPANA = {
   id: 2,
   nombre: 'Capacitaciones CETEX noviembre y diciembre 2026',
@@ -141,6 +145,25 @@ res.segInfo = seg('Seguimiento: Ver información y luego Inscribirme', [plantill
 res.segTexto = seg('Seguimiento: escribe una frase con "no quiero" (no es baja)', [txt('no quiero pagar en efectivo, ¿aceptan transferencia?')]);
 res.segBaja = seg('Seguimiento: No deseo recibir mensajes', [plantilla('No deseo recibir mensajes')]);
 
+// ── Campaña de una capacitación: Máster Class para el sector naviero (sin precio en el chat) ──
+const NAVIEROS = {
+  id: 7, tipo: 'invitacion', plantilla: 'cetex_info_regimen_sancionatorio', nombre: 'Navieros - Régimen Sancionatorio',
+  url_inscripcion: 'https://wa.me/573142511033', detalle: null,
+};
+const nav = (nombre, pasos) => correr(nombre, pasos, BASE, { silencioso, campana: NAVIEROS });
+res.navTexto = nav('Navieros: escribe una pregunta -> asesor', [txt('Buenas tardes, ¿cuánto cuesta?')]);
+res.navAsesor = nav('Navieros: respuesta rápida "Hablar con un asesor"', [plantilla('Hablar con un asesor')]);
+res.navInfo = nav('Navieros: Más información', [boton('mas_info', 'Más información')]);
+res.navPagar = nav('Navieros: Quiero participar', [boton('pagar', 'Quiero participar')]);
+res.navBaja = nav('Navieros: No deseo recibir mensajes', [plantilla('No deseo recibir mensajes')]);
+
+// ── Vigencia: el Cierre (última sesión 26 nov.) deja de ofrecerse el 27 ──
+process.env.OFERTA_HOY = '2026-11-27';
+res.vencInfo = correr('27 nov.: Más información (sin el Cierre)', [plantilla('Más información')], BASE, { silencioso });
+res.vencPago = correr('27 nov.: Quiero participar (sin el Cierre)', [plantilla('Quiero participar')], BASE, { silencioso });
+res.vencBienv = correr('27 nov.: bienvenida (sin el Cierre)', [txt('hola')], { id: 10, nombre: null, primer_nombre: null, estado: 'contactado', opt_out: 0 }, { silencioso });
+process.env.OFERTA_HOY = '2026-11-20';
+
 // ── Comprobaciones ──
 const ok = (cond, msg) => {
   console.log(`${cond ? '✓' : '✗ FALLA'} ${msg}`);
@@ -217,3 +240,27 @@ const sa = res.sale;
 ok(sa.registro.paso === 'inicio' && sa.registro.pendiente === null && sa.registro.interes === 'cierre' && sa.registro.momento === 'ahora',
   'a mitad del cuestionario: sale (paso inicio) y conserva lo respondido');
 ok(sa.ultimas.length === 1 && sa.ultimas[0].tipo === 'botones' && !/nombre/i.test(sa.ultimas[0].cuerpo), 'después de salir, "gracias" no se toma como nombre');
+
+// ── Campaña navieros: solo la Máster Class y sin precio (la asesora lo da por WhatsApp) ──
+const sinPrecio = (acc) => !acc.some((x) => /\$\s?\d|wompi|58999443557/i.test(cuerpo(x)));
+const nt = res.navTexto;
+ok(nt.ultimas.length === 1 && nt.ultimas[0].tipo === 'cta_url' && nt.ultimas[0].url === URL && /Máster Class/.test(nt.ultimas[0].cuerpo) && /William/.test(nt.ultimas[0].cuerpo) && sinPrecio(nt.ultimas),
+  'navieros: lo que escriba va al asesor (enlace medido), sobre la Máster Class y sin precio');
+ok(nt.registro.paso === 'inicio' && nt.respuesta === 'texto' && !nt.ultimas.some((x) => x.tipo === 'lista'), 'navieros: sin cuestionario');
+ok(res.navAsesor.ultimas.length === 1 && res.navAsesor.ultimas[0].url === URL && res.navAsesor.respuesta === 'participar',
+  'respuesta rápida "Hablar con un asesor" = enlace al asesor');
+const ni = res.navInfo.ultimas;
+ok(ni.length === 2 && ni[0].tipo === 'documento' && /master-class/.test(ni[0].pdf) && /conferencista/.test(ni[0].leyenda) && ni[1].tipo === 'botones' && /confirma el valor/.test(ni[1].cuerpo),
+  'navieros Más información: solo el PDF de la Máster Class');
+const np = res.navPagar.ultimas;
+ok(np.length === 1 && np[0].tipo === 'cta_url' && np[0].boton === 'Hablar con asesor' && /confirma el valor/.test(np[0].cuerpo) && sinPrecio(np),
+  'navieros Quiero participar: al asesor, sin precio ni formas de pago');
+ok(res.navBaja.contacto.opt_out === 1, 'navieros: No deseo recibir mensajes = baja');
+
+// ── Vigencia: lo que ya pasó no se ofrece ──
+const vd = res.vencInfo.ultimas.filter((x) => x.tipo === 'documento');
+ok(vd.length === 2 && !vd.some((x) => /cierre/.test(x.pdf)), '27 nov.: Más información ya no envía el PDF del Cierre');
+const vp = res.vencPago.ultimas[0].cuerpo;
+ok(!/190\.000|Cierre/.test(vp) && /340\.000/.test(vp) && /te lo confirma un asesor/.test(vp), '27 nov.: formas de pago sin el Cierre; la Máster Class sin precio');
+const vb = res.vencBienv.ultimas[0].cuerpo;
+ok(!/Cierre/.test(vb) && /SAGRILAFT/.test(vb) && /Régimen Sancionatorio/.test(vb) && !/dos excelentes/.test(vb), '27 nov.: bienvenida solo con lo vigente');
