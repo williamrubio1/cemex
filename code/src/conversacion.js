@@ -25,8 +25,9 @@
  *   Solo se ofrecen las capacitaciones vigentes (hasta su última sesión).
  *
  *   Campaña de UNA capacitación (plantilla en O.cursoDeCampana, ej. sector naviero): el bot
- *   solo habla de ella; lo que la persona escriba va al asesor. Sin valor (Máster Class):
- *   "Quiero participar" también va al asesor, que da el precio por WhatsApp.
+ *   solo habla de ella. Si la persona escribe: la primera vez recibe el PDF + enlace al asesor;
+ *   después, solo el enlace. Sin valor (Máster Class): "Quiero participar" también va al
+ *   asesor, que da el precio por WhatsApp.
  *
  *   Clasificación: caliente (D = ahora) · interesado (D = más info / opciones para empresa)
  *                  · potencial (no llegó a D). `corporativo` = empresa o varias personas.
@@ -536,13 +537,22 @@ function decidir({ contacto, campana, registro, origen = null, entrada, url, enl
       cambios.paso = 'inicio';
       infoCursos(cursosPara(null), PIE_INFO, BOTONES_INFO);
     } else if (foco) {
-      // Campaña de una capacitación: lo que escriba (dudas, valor, inscripción) lo atiende el asesor.
+      // Campaña de una capacitación: la primera vez que escribe recibe el PDF (fecha, horario,
+      // conferencista, temario); sus dudas, el valor y la inscripción los atiende el asesor.
       respuesta = 'texto';
-      if (!r) cambios.paso = 'inicio';
-      cta(
-        `¡Hola${saludo()}! 👋 Gracias por escribirnos. Un asesor de ${MARCA} resuelve tus inquietudes sobre ` +
-          `${foco.frase} y te ayuda con tu inscripción. Escríbele aquí:`
-      );
+      if (!r) {
+        cambios.paso = 'inicio';
+        documento(foco);
+        cta(
+          `¡Hola${saludo()}! 👋 Gracias por escribirnos. Te compartimos la información de ${foco.frase} 👆\n` +
+            `Para inscribirte o resolver cualquier inquietud, un asesor de ${MARCA} te atiende por WhatsApp. Escríbele aquí:`
+        );
+      } else {
+        cta(
+          `Con gusto${saludo()}. Un asesor de ${MARCA} resuelve tus inquietudes sobre ${foco.frase} ` +
+            'y te ayuda con tu inscripción. Escríbele aquí:'
+        );
+      }
     } else if (!r) {
       respuesta = 'texto';
       cambios.paso = 'inicio';

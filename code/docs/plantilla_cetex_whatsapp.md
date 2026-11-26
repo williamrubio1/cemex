@@ -141,7 +141,9 @@ URL del botón: dinámica `https://cetex.soluctiasas.com/r/{{1}}` (mide el clic)
 `https://cetex.soluctiasas.com/c/navieros-regimen-sancionatorio-2026`.
 
 En esta campaña el bot **solo habla de la Máster Class** (`CURSO_DE_PLANTILLA` en `src/oferta.js`) y
-**no muestra precio**: lo que la persona escriba recibe el enlace al WhatsApp del asesor, que da el valor.
+**no muestra precio**: si la persona escribe, la primera vez recibe el PDF de la Máster Class (fecha,
+horario, conferencista, temario) y el enlace al WhatsApp del asesor, que da el valor; si vuelve a
+escribir, solo el enlace.
 
 Público (sin campo de profesión): en `/envios` → *Seminario previo contiene*, varias palabras
 separadas por coma, p. ej. `aduan, comercio exterior, importa, franca, arancel, arencel, incoterms,

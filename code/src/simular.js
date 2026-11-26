@@ -151,7 +151,8 @@ const NAVIEROS = {
   url_inscripcion: 'https://wa.me/573142511033', detalle: null,
 };
 const nav = (nombre, pasos) => correr(nombre, pasos, BASE, { silencioso, campana: NAVIEROS });
-res.navTexto = nav('Navieros: escribe una pregunta -> asesor', [txt('Buenas tardes, ¿cuánto cuesta?')]);
+res.navTexto = nav('Navieros: escribe una pregunta -> PDF + asesor', [txt('Buenas tardes, ¿cuánto cuesta?')]);
+res.navTexto2 = nav('Navieros: vuelve a escribir -> solo asesor (sin repetir el PDF)', [txt('Hola'), txt('¿A qué hora es?')]);
 res.navAsesor = nav('Navieros: respuesta rápida "Hablar con un asesor"', [plantilla('Hablar con un asesor')]);
 res.navInfo = nav('Navieros: Más información', [boton('mas_info', 'Más información')]);
 res.navPagar = nav('Navieros: Quiero participar', [boton('pagar', 'Quiero participar')]);
@@ -244,8 +245,11 @@ ok(sa.ultimas.length === 1 && sa.ultimas[0].tipo === 'botones' && !/nombre/i.tes
 // ── Campaña navieros: solo la Máster Class y sin precio (la asesora lo da por WhatsApp) ──
 const sinPrecio = (acc) => !acc.some((x) => /\$\s?\d|wompi|58999443557/i.test(cuerpo(x)));
 const nt = res.navTexto;
-ok(nt.ultimas.length === 1 && nt.ultimas[0].tipo === 'cta_url' && nt.ultimas[0].url === URL && /Máster Class/.test(nt.ultimas[0].cuerpo) && /William/.test(nt.ultimas[0].cuerpo) && sinPrecio(nt.ultimas),
-  'navieros: lo que escriba va al asesor (enlace medido), sobre la Máster Class y sin precio');
+ok(nt.ultimas.length === 2 && nt.ultimas[0].tipo === 'documento' && /master-class/.test(nt.ultimas[0].pdf)
+  && nt.ultimas[1].tipo === 'cta_url' && nt.ultimas[1].url === URL && /Máster Class/.test(nt.ultimas[1].cuerpo) && /William/.test(nt.ultimas[1].cuerpo) && sinPrecio(nt.ultimas),
+  'navieros: al escribir recibe el PDF de la Máster Class y luego el enlace al asesor, sin precio');
+const nt2 = res.navTexto2.ultimas;
+ok(nt2.length === 1 && nt2[0].tipo === 'cta_url' && nt2[0].url === URL && /Máster Class/.test(nt2[0].cuerpo), 'navieros: si vuelve a escribir, solo el enlace al asesor (no repite el PDF)');
 ok(nt.registro.paso === 'inicio' && nt.respuesta === 'texto' && !nt.ultimas.some((x) => x.tipo === 'lista'), 'navieros: sin cuestionario');
 ok(res.navAsesor.ultimas.length === 1 && res.navAsesor.ultimas[0].url === URL && res.navAsesor.respuesta === 'participar',
   'respuesta rápida "Hablar con un asesor" = enlace al asesor');
