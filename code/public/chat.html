@@ -1,0 +1,367 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="robots" content="noindex" />
+<title>Chat y solicitudes — CETEX (interno)</title>
+<style>
+  :root {
+    --bg:#f6f6f3; --surface:#fff; --border:#e6e5df;
+    --text:#29292a; --muted:#70706a; --accent:#3f6b5e; --track:#ecebe5;
+    --in:#ffffff; --out:#e3efe9; --warn:#b07a1f; --bad:#b4534b;
+    --shadow:0 1px 2px rgba(20,20,15,.04),0 1px 8px rgba(20,20,15,.03);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#191a19; --surface:#232421; --border:#34352f;
+      --text:#e9e8e2; --muted:#9b9b92; --accent:#77b0a0; --track:#2d2e29;
+      --in:#2a2b28; --out:#29403a; --warn:#d6a24a; --bad:#d27a71; --shadow:none; }
+  }
+  * { box-sizing:border-box; }
+  html,body { margin:0; }
+  body { background:var(--bg); color:var(--text);
+    font:14px/1.5 ui-sans-serif,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif; }
+  .wrap { max-width:1240px; margin:0 auto; padding:28px 16px 56px; }
+  h1 { font-size:18px; font-weight:600; margin:0 0 4px; }
+  .sub { color:var(--muted); font-size:13px; margin:0 0 18px; }
+  .sub a { color:var(--accent); }
+  select, input, button, a.btn {
+    font:inherit; font-size:13px; color:var(--text); background:var(--surface);
+    border:1px solid var(--border); border-radius:8px; padding:7px 10px;
+  }
+  input[type="search"] { min-width:220px; }
+  button, a.btn { cursor:pointer; text-decoration:none; box-shadow:var(--shadow); }
+  button:hover, a.btn:hover { border-color:var(--muted); }
+  button.primario { background:var(--accent); color:#fff; border-color:var(--accent); font-weight:600; }
+  a.btn { color:var(--accent); font-weight:600; }
+
+  /* Login */
+  .login { max-width:340px; margin:8vh auto 0; background:var(--surface);
+    border:1px solid var(--border); border-radius:12px; padding:26px; box-shadow:var(--shadow); }
+  .login h2 { font-size:16px; margin:0 0 4px; }
+  .login p { color:var(--muted); font-size:13px; margin:0 0 18px; }
+  .login label { display:block; font-size:12px; color:var(--muted); margin:12px 0 5px; }
+  .login input { width:100%; }
+  .login button { width:100%; margin-top:18px; padding:9px; }
+  .login .msg { color:var(--bad); font-size:13px; margin-top:12px; min-height:18px; }
+
+  /* Pestañas y tarjetas */
+  .tabs { display:flex; gap:6px; margin:0 0 16px; border-bottom:1px solid var(--border); }
+  .tab { background:none; border:none; box-shadow:none; border-bottom:2px solid transparent; border-radius:0;
+    padding:8px 12px; color:var(--muted); font-weight:600; }
+  .tab[aria-selected="true"] { color:var(--text); border-bottom-color:var(--accent); }
+  .tab .n { display:inline-block; min-width:18px; padding:0 6px; margin-left:6px; border-radius:10px;
+    background:var(--accent); color:#fff; font-size:11px; }
+  .kpis { display:flex; gap:10px; flex-wrap:wrap; margin-bottom:14px; }
+  .kpi { background:var(--surface); border:1px solid var(--border); border-radius:10px; padding:10px 14px; min-width:130px; box-shadow:var(--shadow); }
+  .kpi b { display:block; font-size:20px; }
+  .kpi span { color:var(--muted); font-size:12px; }
+  .barra { display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin-bottom:14px; }
+  .conteo { color:var(--muted); font-size:13px; margin-left:auto; }
+  .tabla-cont { background:var(--surface); border:1px solid var(--border); border-radius:12px; box-shadow:var(--shadow); overflow-x:auto; }
+  table { width:100%; border-collapse:collapse; font-size:13px; min-width:1100px; }
+  th, td { text-align:left; padding:9px 12px; border-bottom:1px solid var(--border); vertical-align:top; }
+  th { color:var(--muted); font-weight:600; font-size:11px; text-transform:uppercase; letter-spacing:.04em; background:var(--surface); }
+  tr:last-child td { border-bottom:none; }
+  tr.sel td { background:var(--track); }
+  tbody tr.clic { cursor:pointer; }
+  .pill { display:inline-block; padding:2px 8px; border-radius:20px; background:var(--track); font-size:11.5px; white-space:nowrap; }
+  .pill.nueva { background:var(--accent); color:#fff; }
+  .pill.incompleta { color:var(--warn); }
+  .pill.fallido { color:var(--bad); }
+  .muted { color:var(--muted); }
+  .acciones { display:flex; gap:6px; flex-wrap:wrap; }
+  .acciones a, .acciones button { font-size:12px; padding:4px 8px; }
+  .err { background:var(--surface); border:1px solid var(--border); border-left:3px solid var(--bad);
+    border-radius:10px; padding:16px; color:var(--muted); }
+  .vacio { padding:28px; text-align:center; color:var(--muted); }
+
+  /* Conversaciones */
+  .conv { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,420px); gap:16px; align-items:start; }
+  @media (max-width:900px) { .conv { grid-template-columns:1fr; } }
+  .conv table { min-width:620px; }
+  .hilo { background:var(--surface); border:1px solid var(--border); border-radius:12px; box-shadow:var(--shadow);
+    padding:14px; max-height:75vh; overflow-y:auto; position:sticky; top:12px; }
+  .hilo h3 { font-size:14px; margin:0 0 2px; }
+  .hilo .quien { color:var(--muted); font-size:12px; margin-bottom:12px; }
+  .msj { max-width:88%; margin:6px 0; padding:7px 10px; border-radius:10px; border:1px solid var(--border);
+    white-space:pre-wrap; overflow-wrap:anywhere; font-size:13px; }
+  .msj.in { background:var(--in); margin-right:auto; }
+  .msj.out { background:var(--out); margin-left:auto; }
+  .msj .hora { display:block; color:var(--muted); font-size:11px; margin-top:3px; }
+  .msj .ops { display:flex; flex-wrap:wrap; gap:4px; margin-top:6px; }
+  .msj .ops span { font-size:11.5px; border:1px solid var(--border); border-radius:12px; padding:1px 7px; background:var(--surface); }
+  .msj.boton { font-style:italic; }
+  [hidden] { display:none !important; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <div id="vista-login" hidden>
+    <div class="login">
+      <h2>Acceso interno</h2>
+      <p>Ingrese sus credenciales para ver las solicitudes y las conversaciones del chat.</p>
+      <label for="u">Usuario</label>
+      <input id="u" type="text" autocomplete="username" autofocus />
+      <label for="p">Contraseña</label>
+      <input id="p" type="password" autocomplete="current-password" />
+      <button id="entrar" class="primario" type="button">Entrar</button>
+      <div class="msg" id="login-msg"></div>
+    </div>
+  </div>
+
+  <div id="vista-app" hidden>
+    <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap">
+      <div>
+        <h1>Chat de CETEX — solicitudes y conversaciones</h1>
+        <p class="sub">Datos personales. Sesión de <b id="quien"></b>.
+          <a href="#" id="salir">Cerrar sesión</a> · <a href="/">Panel público</a></p>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <a class="btn" href="/respuestas">Respuestas</a>
+        <a class="btn" href="/envios">Enviar lote</a>
+        <a class="btn" href="/analisis">Análisis</a>
+      </div>
+    </div>
+
+    <div class="tabs" role="tablist">
+      <button class="tab" role="tab" id="tab-sol" aria-selected="true">Solicitudes<span class="n" id="n-nuevas" hidden></span></button>
+      <button class="tab" role="tab" id="tab-conv" aria-selected="false">Conversaciones</button>
+    </div>
+
+    <!-- Solicitudes -->
+    <section id="sec-sol">
+      <div class="kpis" id="kpis"></div>
+      <div class="barra">
+        <select id="s-estado">
+          <option value="pendientes">Pendientes (nuevas e incompletas)</option>
+          <option value="nueva">Nuevas</option>
+          <option value="incompleta">Incompletas</option>
+          <option value="atendida">Atendidas</option>
+          <option value="">Todas</option>
+        </select>
+        <select id="s-tipo">
+          <option value="">Botón: todos</option>
+          <option value="contacto">Deseo ser contactado</option>
+          <option value="asesor">Hablar con un asesor</option>
+          <option value="interesado">Estoy interesado (sin elegir)</option>
+          <option value="inscripcion">Quiero inscribirme</option>
+        </select>
+        <select id="s-dias">
+          <option value="7">Últimos 7 días</option>
+          <option value="30" selected>Últimos 30 días</option>
+          <option value="90">Últimos 90 días</option>
+        </select>
+        <input id="s-q" type="search" placeholder="Buscar nombre, celular o correo" />
+        <span class="conteo" id="s-conteo"></span>
+      </div>
+      <div id="s-cont"></div>
+    </section>
+
+    <!-- Conversaciones -->
+    <section id="sec-conv" hidden>
+      <div class="barra">
+        <select id="c-estado">
+          <option value="">Todas</option>
+          <option value="esperando">Esperando respuesta</option>
+          <option value="recordados">Recordatorio enviado</option>
+          <option value="datos">Dando sus datos</option>
+        </select>
+        <select id="c-dias">
+          <option value="1">Hoy y ayer</option>
+          <option value="7" selected>Últimos 7 días</option>
+          <option value="30">Últimos 30 días</option>
+        </select>
+        <input id="c-q" type="search" placeholder="Buscar nombre o celular" />
+        <span class="conteo" id="c-conteo"></span>
+      </div>
+      <div class="conv">
+        <div id="c-cont"></div>
+        <div class="hilo" id="hilo"><div class="vacio">Elija una conversación para ver los mensajes.</div></div>
+      </div>
+    </section>
+  </div>
+</div>
+
+<script>
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s ?? '').replace(/[<>&"']/g, (c) => ({ '<':'&lt;', '>':'&gt;', '&':'&amp;', '"':'&quot;', "'":'&#39;' }[c]));
+  const fecha = (v) => v ? new Date(v).toLocaleString('es-CO', { timeZone:'America/Bogota', dateStyle:'short', timeStyle:'short' }) : '';
+  const hace = (v) => {
+    if (!v) return '';
+    const m = Math.round((Date.now() - new Date(v).getTime()) / 60000);
+    if (m < 1) return 'ahora';
+    if (m < 60) return `hace ${m} min`;
+    if (m < 1440) return `hace ${Math.round(m / 60)} h`;
+    return fecha(v);
+  };
+  const TIPO = { interesado:'Estoy interesado (sin elegir)', contacto:'Deseo ser contactado', asesor:'Hablar con un asesor', inscripcion:'Quiero inscribirme' };
+  const ESTADO = { nueva:'Nueva', incompleta:'Incompleta', atendida:'Atendida' };
+  const AVISO = { enviado:'Enviado', entregado:'Entregado', leido:'Leído', fallido:'Falló' };
+  const PASO = { inicio:'Cerrada', menu:'En el menú', nombre:'Dando su nombre', correo:'Dando su correo', pais:'Dando su país', profesion:'Dando su carrera', sector:'Dando su sector', eleccion:'Datos listos, falta elegir' };
+  const ESPERA = { recordar:'Esperando respuesta', recordando:'Esperando respuesta', despedir:'Recordatorio enviado', despidiendo:'Recordatorio enviado' };
+  let pestana = 'sol';
+  let abierta = null;
+
+  function mostrar(v) { $('vista-login').hidden = v !== 'login'; $('vista-app').hidden = v !== 'app'; }
+
+  async function api(url, opciones) {
+    const r = await fetch(url, opciones);
+    if (r.status === 401) { mostrar('login'); throw new Error('Sesión vencida'); }
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(d.error || 'Error del servidor');
+    return d;
+  }
+
+  // ── Sesión ──
+  async function init() {
+    try {
+      const s = await (await fetch('/api/session')).json();
+      if (s.autenticado) { $('quien').textContent = s.usuario; mostrar('app'); cargar(); }
+      else mostrar('login');
+    } catch { mostrar('login'); }
+  }
+  async function entrar() {
+    $('login-msg').textContent = '';
+    const btn = $('entrar'); btn.disabled = true;
+    try {
+      const r = await fetch('/api/login', { method:'POST', headers:{ 'Content-Type':'application/json' },
+        body: JSON.stringify({ usuario: $('u').value, password: $('p').value }) });
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.error || 'No se pudo entrar');
+      $('quien').textContent = d.usuario; $('p').value = ''; mostrar('app'); cargar();
+    } catch (e) { $('login-msg').textContent = e.message; }
+    finally { btn.disabled = false; }
+  }
+  $('entrar').onclick = entrar;
+  $('p').addEventListener('keydown', (e) => { if (e.key === 'Enter') entrar(); });
+  $('salir').onclick = async (e) => { e.preventDefault(); await fetch('/api/logout', { method:'POST' }); mostrar('login'); };
+
+  // ── Pestañas ──
+  function elegir(p) {
+    pestana = p;
+    $('tab-sol').setAttribute('aria-selected', p === 'sol');
+    $('tab-conv').setAttribute('aria-selected', p === 'conv');
+    $('sec-sol').hidden = p !== 'sol';
+    $('sec-conv').hidden = p !== 'conv';
+    cargar();
+  }
+  $('tab-sol').onclick = () => elegir('sol');
+  $('tab-conv').onclick = () => elegir('conv');
+
+  function cargar() { return pestana === 'sol' ? cargarSolicitudes() : cargarConversaciones(); }
+
+  // ── Solicitudes ──
+  async function cargarSolicitudes() {
+    const p = new URLSearchParams({ estado: $('s-estado').value, tipo: $('s-tipo').value, dias: $('s-dias').value, q: $('s-q').value.trim() });
+    let d;
+    try { d = await api('/api/solicitudes?' + p); }
+    catch (e) { $('s-cont').innerHTML = `<div class="err">${esc(e.message)}</div>`; return; }
+    const c = d.conteo;
+    $('n-nuevas').hidden = !c.nuevas; $('n-nuevas').textContent = c.nuevas;
+    $('kpis').innerHTML = [['Nuevas', c.nuevas], ['Incompletas', c.incompletas], ['Atendidas', c.atendidas]]
+      .map(([t, n]) => `<div class="kpi"><b>${n}</b><span>${t}</span></div>`).join('');
+    $('s-conteo').textContent = `${d.filas.length} solicitud(es)`;
+    if (!d.filas.length) { $('s-cont').innerHTML = '<div class="tabla-cont"><div class="vacio">No hay solicitudes con este filtro.</div></div>'; return; }
+    $('s-cont').innerHTML = `<div class="tabla-cont"><table>
+      <thead><tr><th>Fecha</th><th>Botón</th><th>Estado</th><th>Nombre</th><th>Celular</th><th>Correo</th><th>País</th>
+        <th>Carrera</th><th>Sector laboral</th><th>Seminario</th><th>Aviso WhatsApp</th><th>Contactar</th></tr></thead>
+      <tbody>${d.filas.map(filaSolicitud).join('')}</tbody></table></div>`;
+  }
+
+  function filaSolicitud(s) {
+    const aviso = s.aviso_estado
+      ? `<span class="pill ${s.aviso_estado === 'fallido' ? 'fallido' : ''}" title="${esc(s.aviso_error || '')}">${AVISO[s.aviso_estado] || s.aviso_estado}</span>`
+        + (s.asesor_clic_en ? `<div class="muted">Abierto ${esc(hace(s.asesor_clic_en))}</div>` : '')
+        + (s.aviso_error ? `<div class="muted">${esc(s.aviso_error.slice(0, 80))}</div>` : '')
+      : '<span class="muted">—</span>';
+    const atendida = s.estado === 'atendida';
+    return `<tr>
+      <td>${esc(fecha(s.creada_en))}<div class="muted">${esc(s.campana || 'Sin campaña')}</div></td>
+      <td>${esc(TIPO[s.tipo] || s.tipo)}</td>
+      <td><span class="pill ${esc(s.estado)}">${esc(ESTADO[s.estado] || s.estado)}</span>
+        ${atendida && s.atendida_por ? `<div class="muted">${esc(s.atendida_por)} · ${esc(hace(s.atendida_en))}</div>` : ''}</td>
+      <td>${esc(s.nombre || s.nombre_base || '—')}${!s.nombre && s.nombre_base ? '<div class="muted">(de la base)</div>' : ''}</td>
+      <td>${esc(s.celular)}</td>
+      <td>${esc(s.correo || '—')}</td>
+      <td>${esc(s.pais || '—')}${s.ciudad ? `<div class="muted">${esc(s.ciudad)}</div>` : ''}</td>
+      <td>${esc(s.profesion || '—')}</td>
+      <td>${esc(s.sector || '—')}</td>
+      <td>${esc(s.seminario || '—')}</td>
+      <td>${aviso}</td>
+      <td><div class="acciones">
+        <a class="btn" href="${esc(s.whatsapp)}" target="_blank" rel="noopener">WhatsApp</a>
+        <a class="btn" href="tel:${esc(s.tel)}">Llamar</a>
+        <button type="button" data-atender="${s.id}" data-valor="${atendida ? '0' : '1'}">${atendida ? 'Reabrir' : 'Marcar atendida'}</button>
+        <button type="button" data-ver="${s.contacto_id}">Ver chat</button>
+      </div></td></tr>`;
+  }
+
+  $('s-cont').addEventListener('click', async (e) => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    if (b.dataset.ver) { elegir('conv'); verHilo(Number(b.dataset.ver)); return; }
+    if (b.dataset.atender) {
+      b.disabled = true;
+      try {
+        await api(`/api/solicitudes/${b.dataset.atender}/atendida`, { method:'POST', headers:{ 'Content-Type':'application/json' },
+          body: JSON.stringify({ atendida: b.dataset.valor === '1' }) });
+        cargarSolicitudes();
+      } catch (err) { alert(err.message); b.disabled = false; }
+    }
+  });
+  for (const id of ['s-estado', 's-tipo', 's-dias']) $(id).onchange = cargarSolicitudes;
+  let tq;
+  $('s-q').addEventListener('input', () => { clearTimeout(tq); tq = setTimeout(cargarSolicitudes, 350); });
+
+  // ── Conversaciones ──
+  async function cargarConversaciones() {
+    const p = new URLSearchParams({ estado: $('c-estado').value, dias: $('c-dias').value, q: $('c-q').value.trim() });
+    let d;
+    try { d = await api('/api/conversaciones?' + p); }
+    catch (e) { $('c-cont').innerHTML = `<div class="err">${esc(e.message)}</div>`; return; }
+    $('c-conteo').textContent = `${d.filas.length} conversación(es)`;
+    if (!d.filas.length) { $('c-cont').innerHTML = '<div class="tabla-cont"><div class="vacio">No hay conversaciones con este filtro.</div></div>'; return; }
+    $('c-cont').innerHTML = `<div class="tabla-cont"><table>
+      <thead><tr><th>Último mensaje</th><th>Persona</th><th>Escribió</th><th>Estado</th><th>Seminario</th></tr></thead>
+      <tbody>${d.filas.map((x) => `<tr class="clic ${abierta === x.contacto_id ? 'sel' : ''}" data-contacto="${x.contacto_id}">
+        <td>${esc(hace(x.ultimo_in))}</td>
+        <td>${esc(x.nombre || '(sin nombre)')}<div class="muted">${esc(x.celular)}${x.hoja_origen === 'PRUEBA' ? ' · prueba' : ''}${x.opt_out ? ' · de baja' : ''}</div></td>
+        <td>${esc((x.ultimo || '').slice(0, 90))}</td>
+        <td>${esc(ESPERA[x.espera] || PASO[x.paso] || x.paso)}${x.solicitud_id ? '<div class="muted">Solicitud sin terminar</div>' : ''}</td>
+        <td>${esc(x.seminario || '—')}</td></tr>`).join('')}</tbody></table></div>`;
+    if (abierta) verHilo(abierta, { silencioso: true });
+  }
+
+  $('c-cont').addEventListener('click', (e) => {
+    const tr = e.target.closest('tr[data-contacto]');
+    if (tr) verHilo(Number(tr.dataset.contacto));
+  });
+  for (const id of ['c-estado', 'c-dias']) $(id).onchange = cargarConversaciones;
+  let tc;
+  $('c-q').addEventListener('input', () => { clearTimeout(tc); tc = setTimeout(cargarConversaciones, 350); });
+
+  async function verHilo(id, { silencioso = false } = {}) {
+    abierta = id;
+    for (const tr of document.querySelectorAll('tr[data-contacto]')) tr.classList.toggle('sel', Number(tr.dataset.contacto) === id);
+    if (!silencioso) $('hilo').innerHTML = '<div class="vacio">Cargando…</div>';
+    let d;
+    try { d = await api('/api/conversaciones/' + id); }
+    catch (e) { $('hilo').innerHTML = `<div class="err">${esc(e.message)}</div>`; return; }
+    const abajo = $('hilo').scrollHeight - $('hilo').scrollTop - $('hilo').clientHeight < 40;
+    $('hilo').innerHTML = `<h3>${esc(d.contacto.nombre || '(sin nombre)')}</h3>
+      <div class="quien">${esc(d.contacto.celular)} · ${d.mensajes.length} mensaje(s)</div>
+      ${d.mensajes.map((m) => `<div class="msj ${m.dir === 'in' ? 'in' : 'out'} ${m.boton ? 'boton' : ''}">${esc(m.texto)}${
+        m.opciones && m.opciones.length ? `<div class="ops">${m.opciones.map((o) => `<span>${esc(o)}</span>`).join('')}</div>` : ''
+      }<span class="hora">${m.dir === 'in' ? 'Persona' : 'Bot'} · ${esc(fecha(m.fecha))}</span></div>`).join('') || '<div class="vacio">Sin mensajes.</div>'}`;
+    if (!silencioso || abajo) $('hilo').scrollTop = $('hilo').scrollHeight;
+  }
+
+  // Se actualiza sola cada 30 s (si la pestaña del navegador está visible).
+  setInterval(() => { if (!$('vista-app').hidden && !document.hidden) cargar().catch(() => {}); }, 30000);
+
+  init();
+</script>
+</body>
+</html>

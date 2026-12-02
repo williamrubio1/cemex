@@ -162,7 +162,7 @@ const PALABRAS_CARGO = {
   area: 'área', informacion: 'información', gestion: 'gestión', administracion: 'administración',
   economico: 'económico', economica: 'económica', juridico: 'jurídico', juridica: 'jurídica', lider: 'líder',
   estadistica: 'estadística', facturacion: 'facturación', tesoreria: 'tesorería', credito: 'crédito',
-  operacion: 'operación',
+  operacion: 'operación', contaduria: 'contaduría', economia: 'economía', ingenieria: 'ingeniería',
 };
 // Frases completas -> cargo estándar.
 const CARGOS = [
@@ -192,7 +192,40 @@ function cargo(texto) {
   return { ok: true, valor: tipoTitulo(palabras.join(' ')).slice(0, 120) };
 }
 
+// ─── País y sector laboral ─────────────────────────────────
+
+const PAISES = [
+  'Colombia', 'Panamá', 'Ecuador', 'Perú', 'Venezuela', 'México', 'Chile', 'Argentina', 'Brasil', 'Bolivia', 'Paraguay',
+  'Uruguay', 'Costa Rica', 'Guatemala', 'Honduras', 'El Salvador', 'Nicaragua', 'República Dominicana', 'Cuba',
+  'Puerto Rico', 'España', 'Estados Unidos', 'Canadá',
+];
+const MAPA_PAIS = new Map([
+  ...PAISES.map((p) => [clave(p), p]),
+  ['col', 'Colombia'], ['usa', 'Estados Unidos'], ['eeuu', 'Estados Unidos'], ['ee uu', 'Estados Unidos'], ['mejico', 'México'],
+]);
+
+/** País en su forma usual. Si escriben una ciudad colombiana del catálogo, Colombia. */
+function pais(texto) {
+  const crudo = espacios(String(texto || '').replace(/[^\p{L}\s.()-]/gu, ' '));
+  const k = clave(crudo);
+  if (MAPA_PAIS.has(k)) return { ok: true, valor: MAPA_PAIS.get(k) };
+  if (MAPA_CIUDAD.has(k)) return { ok: true, valor: 'Colombia' };
+  // "Vivo en Colombia", "Cali, Colombia"
+  const dentro = PAISES.find((p) => ` ${k} `.includes(` ${clave(p)} `));
+  if (dentro) return { ok: true, valor: dentro };
+  if (k.length < 4 || k.length > 60) return { ok: false, valor: crudo, motivo: 'pais_invalido' };
+  return { ok: true, valor: tipoTitulo(crudo).slice(0, 80) };
+}
+
+/** Sector laboral escrito a mano: sin símbolos y con la primera letra en mayúscula. */
+function sector(texto) {
+  const crudo = espacios(String(texto || '').replace(/[^\p{L}\p{N}\s.,/&()-]/gu, ' '));
+  const k = clave(crudo);
+  if (k.replace(/[^a-z]/g, '').length < 3 || k.length > 120) return { ok: false, valor: crudo, motivo: 'sector_invalido' };
+  return { ok: true, valor: (crudo.charAt(0).toUpperCase() + crudo.slice(1)).slice(0, 120) };
+}
+
 /** ¿Es una de las ciudades del catálogo? (para confirmar la ciudad que ya trae la base). */
 const esCiudadConocida = (s) => CIUDADES.includes(String(s || ''));
 
-module.exports = { nombre, correo, ciudad, empresa, cargo, tipoTitulo, clave, esCiudadConocida };
+module.exports = { nombre, correo, ciudad, empresa, cargo, pais, sector, tipoTitulo, clave, esCiudadConocida };

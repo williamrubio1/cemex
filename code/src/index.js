@@ -6,9 +6,11 @@
  *   GET  /webhook    -> verificación de Meta (hub.challenge)
  *   POST /webhook    -> eventos entrantes (mensajes + acuses de estado)
  *   GET  /r/:token   -> registra el clic en "Quiero participar" y redirige
+ *   GET  /a/:token, /l/:token -> aviso al asesor: escribirle al cliente / ver su ficha
  *   GET  /           -> panel público (agregados, sin datos personales)
  *   GET  /respuestas, /analisis -> vistas internas (con login)
  *   GET  /envios     -> envío por lotes y pruebas (con login)
+ *   GET  /chat       -> solicitudes para el asesor y conversaciones del bot (con login)
  */
 
 require('dotenv').config();
@@ -23,7 +25,10 @@ const analisis = require('./analisis');
 const auth = require('./auth');
 const seg = require('./seguridad');
 const lotes = require('./lotes');
-const { enlaceAsesor, enlaceComprobante } = require('./variables');
+const chats = require('./chats');
+const avisos = require('./avisos');
+const inactividad = require('./inactividad');
+const { enlaceAsesor, enlaceComprobante, enlaceAsesorChat } = require('./variables');
 const { decidir, respuestaFinal } = require('./conversacion');
 const { PAGO, waComprobante } = require('./oferta');
 
@@ -134,6 +139,28 @@ app.get('/c/:codigo', async (req, res) => {
     seg.fallo(res, 'c', err, { json: false });
   }
 });
+
+// Enlaces del aviso al asesor (plantilla cetex_aviso_asesor). El token es el de la solicitud
+// (aleatorio, vence a los 30 días): solo quien recibió el aviso lo tiene.
+//   /a/<token> -> WhatsApp del cliente con un mensaje ya escrito
+//   /l/<token> -> ficha con los datos de la persona y los botones Llamar y Escribir
+const tokenValido = (t) => /^[A-Za-z0-9_-]{8,64}$/.test(String(t || ''));
+for (const [ruta, accion] of [['/a/:token', 'escribir'], ['/l/:token', 'ver solicitud']]) {
+  app.get(ruta, async (req, res) => {
+    try {
+      const s = tokenValido(req.params.token) ? await db.solicitudPorToken(req.params.token) : null;
+      if (!s) return res.status(404).type('text/plain').send('Enlace no disponible o vencido');
+      await db.registrarClicAsesor(s.id);
+      res.setHeader('Cache-Control', 'no-store');
+      res.setHeader('X-Robots-Tag', 'noindex');
+      console.log(`[aviso] solicitud #${s.id}: el asesor tocó ${accion}`);
+      if (accion === 'escribir') return res.redirect(302, avisos.enlaceCliente(s));
+      res.type('html').send(avisos.paginaFicha(s));
+    } catch (err) {
+      seg.fallo(res, accion, err, { json: false });
+    }
+  });
+}
 
 // ─── Login para la vista interna ────────────────────────────
 app.post('/api/login', async (req, res) => {
@@ -308,6 +335,47 @@ app.post(
   }
 );
 
+// ─── Vista interna: chat (solicitudes para el asesor y conversaciones) ───
+app.get('/chat', (_req, res) => res.sendFile(path.join(PUBLIC_DIR, 'chat.html')));
+
+app.get('/api/solicitudes', auth.requiereAuth, async (req, res) => {
+  try {
+    res.json(await chats.solicitudes(req.query));
+  } catch (err) {
+    seg.fallo(res, 'solicitudes', err);
+  }
+});
+
+app.post('/api/solicitudes/:id/atendida', auth.requiereAuth, soloJson, async (req, res) => {
+  try {
+    if (!/^\d+$/.test(req.params.id)) return res.status(404).json({ error: 'No encontrado' });
+    const s = await chats.marcarAtendida(Number(req.params.id), req.body?.atendida !== false, auth.sesionActual(req)?.usuario);
+    if (!s) return res.status(404).json({ error: 'No encontrado' });
+    res.json(s);
+  } catch (err) {
+    seg.fallo(res, 'solicitudes/atendida', err);
+  }
+});
+
+app.get('/api/conversaciones', auth.requiereAuth, async (req, res) => {
+  try {
+    res.json(await chats.conversaciones(req.query));
+  } catch (err) {
+    seg.fallo(res, 'conversaciones', err);
+  }
+});
+
+app.get('/api/conversaciones/:contacto', auth.requiereAuth, async (req, res) => {
+  try {
+    if (!/^\d+$/.test(req.params.contacto)) return res.status(404).json({ error: 'No encontrado' });
+    const t = await chats.transcripcion(Number(req.params.contacto));
+    if (!t) return res.status(404).json({ error: 'No encontrado' });
+    res.json(t);
+  } catch (err) {
+    seg.fallo(res, 'conversaciones/contacto', err);
+  }
+});
+
 // ─── Verificación del webhook (Meta) ─────────────────────────
 app.get('/webhook', (req, res) => {
   const mode = req.query['hub.mode'];
@@ -451,21 +519,55 @@ async function procesarMensajeEntrante(msg, nombrePerfil) {
   // En un seguimiento, lo que respondió en el cuestionario de la campaña de origen (capacitación, nombre…).
   const origen = contacto && campana?.origen_campana_id ? await db.getRegistro(contacto.id, campana.origen_campana_id) : null;
 
+  // Chat (menú, datos que está dando, temporizador). Si falta la migración 008, el bot responde sin estado.
+  let chat = null;
+  if (contacto) {
+    chat = await db.getChat(contacto.id).catch((err) => {
+      console.warn(`[chat] no se pudo leer el chat de ${celular}:`, err.message);
+      return null;
+    });
+    if (chat?.espera) await db.pararEspera(contacto.id).catch(() => {});
+    // Más de 12 h sin escribir: la charla empieza de nuevo (saludo), sin perder la solicitud en curso.
+    if (chat?.ultimo_in && Date.now() - new Date(chat.ultimo_in).getTime() > SESION_MS) chat = { ...chat, paso: 'inicio', pendiente: null };
+  }
+  let solicitud = chat?.solicitud_id ? await db.getSolicitud(chat.solicitud_id).catch(() => null) : null;
+  // [Deseo ser contactado] / [Hablar con un asesor] tocado después (o el otro botón): su última solicitud.
+  if (!solicitud && contacto && /^e_/.test(entrada.id || '')) solicitud = await db.ultimaSolicitud(contacto.id).catch(() => null);
+
   // Enlaces de los botones, medidos vía /r/<token> cuando hay dominio público.
   const medido = PUBLIC_URL && envio ? `${PUBLIC_URL}/r/${envio.token}` : null;
-  const url = medido || campana?.url_inscripcion;
+  const url = medido || campana?.url_inscripcion || enlaceAsesorChat(contacto, chat?.interes);
   const enlaces = {
     web: medido ? `${medido}?a=web` : null,
     comprobante: medido ? `${medido}?a=comprobante` : null,
   };
-  const plan = decidir({ contacto, campana, registro, origen, entrada, url, enlaces });
+  const plan = decidir({ contacto, campana, registro, origen, chat, solicitud, entrada, url, enlaces });
 
   // Primero se guarda el estado (si un envío falla, el contacto vuelve a recibir la pregunta pendiente).
+  let solicitudId = null;
   if (contacto) {
     if (plan.registro && campana) await db.guardarRegistro(contacto.id, campana.id, plan.registro);
     await db.actualizarContacto(contacto.id, { ...plan.contacto, ultima_interaccion: new Date() });
     if (envio && plan.respuesta) {
       await db.registrarRespuesta(envio.id, respuestaFinal(envio.respuesta, plan.respuesta));
+    }
+    try {
+      solicitudId = await guardarSolicitud(contacto, campana, solicitud, plan);
+      const cambios = { ...plan.chat };
+      // Solicitud recién creada: queda en el chat mientras da sus datos.
+      if (['contacto', 'interesado'].includes(plan.solicitud?.tipo) && solicitudId && plan.chat?.solicitud_id !== null) cambios.solicitud_id = solicitudId;
+      const espera = plan.espera && inactividad.ACTIVA;
+      await db.guardarChat(contacto.id, {
+        ...cambios,
+        campana_id: campana?.id || null,
+        ultimo_in: new Date(),
+        ultimo_out: plan.acciones.length ? new Date() : undefined,
+        espera: espera ? 'recordar' : null,
+        espera_hasta: espera ? new Date(Date.now() + inactividad.ESPERA_MS) : null,
+        reenviar: espera ? plan.reenviar : null,
+      });
+    } catch (err) {
+      console.error(`[chat] ${celular} no se pudo guardar el chat o la solicitud:`, err.message);
     }
   }
 
@@ -485,12 +587,37 @@ async function procesarMensajeEntrante(msg, nombrePerfil) {
     }
   }
 
+  // Avisos al asesor (después de responderle a la persona).
+  if (solicitudId) {
+    for (const evento of plan.avisos) {
+      await avisos.avisarAsesor(solicitudId, evento).catch((err) => console.error(`[aviso] solicitud #${solicitudId}:`, err.message));
+    }
+  }
+
   const r = plan.registro;
   console.log(
     `[out] ${celular} -> ${plan.respuesta || 'sin respuesta'}` +
       (r ? ` · paso ${r.paso || registro?.paso} · ${r.clasificacion}` : '') +
+      (plan.chat?.paso ? ` · chat ${plan.chat.paso}` : '') +
       (plan.contacto.estado ? ` (estado: ${plan.contacto.estado})` : '')
   );
+}
+
+const SESION_MS = 12 * 60 * 60 * 1000;
+
+/**
+ * Crea o actualiza la solicitud del turno. Devuelve su id (o null).
+ * "Quiero inscribirme" repetido en 24 h (mismo seminario) no crea otra ni vuelve a avisar.
+ */
+async function guardarSolicitud(contacto, campana, solicitud, plan) {
+  const s = plan.solicitud;
+  if (!s) return null;
+  if (s.tipo === 'inscripcion' && contacto.hoja_origen !== lotes.PRUEBA && (await db.solicitudReciente(contacto.id, 'inscripcion', s.campos?.interes ?? null))) return null;
+  if (s.crear || !solicitud) {
+    return db.crearSolicitud({ tipo: s.tipo, contacto, campanaId: campana?.id || null, estado: s.estado || 'incompleta', campos: s.campos });
+  }
+  await db.actualizarSolicitud(solicitud.id, s.campos, s.estado || null);
+  return solicitud.id;
 }
 
 /** Ejecuta una acción de la conversación vía whatsapp.js. */
@@ -569,6 +696,8 @@ async function procesarEstado(st) {
     wa_message_id: st.id,
   });
   await db.aplicarAcuse(st); // actualiza el envío si el acuse es de una plantilla de campaña
+  // …o la solicitud, si es el aviso al asesor (sin la migración 008 no hace nada).
+  if (['delivered', 'read', 'failed'].includes(st.status)) await db.aplicarAcuseAviso(st).catch(() => {});
   const err = st.errors && st.errors[0];
   console.log(
     `[status] ${st.recipient_id} ${st.status}${err ? ' · ' + (err.code || '') + ' ' + (err.title || err.message) : ''}`
@@ -586,6 +715,8 @@ app.listen(PORT, () => {
     .catch((e) => console.warn('[db] no se pudo conectar:', e.message));
   // Retoma los lotes en curso (también después de un reinicio).
   lotes.iniciarTrabajador();
+  // Recordatorio y despedida a quien deja de responder (estado en la tabla chats).
+  inactividad.iniciar({ enviarAccion });
 });
 
 module.exports = { app };

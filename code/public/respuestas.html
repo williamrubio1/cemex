@@ -100,6 +100,7 @@
         </p>
       </div>
       <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <a class="btn" href="/chat">Chat y solicitudes</a>
         <a class="btn" href="/envios">Enviar lote</a>
         <a class="btn" href="/analisis">Ver análisis y gráficos →</a>
       </div>
@@ -120,7 +121,10 @@
       <select id="f-respuesta">
         <option value="">Respuesta: todas</option>
         <option value="interesados">Interesados (para el asesor)</option>
-        <option value="participar">Quieren participar</option>
+        <option value="participar">Quieren participar (cualquier botón)</option>
+        <option value="interesado">Estoy interesado (sin elegir)</option>
+        <option value="contacto">Deseo ser contactado</option>
+        <option value="asesor">Hablar con un asesor</option>
         <option value="mas_info">Pidieron más información</option>
         <option value="clic">Tocaron "Hablar con asesor"</option>
         <option value="texto">Escribieron un mensaje</option>
@@ -197,7 +201,7 @@
     opt_out:'No desea mensajes', sin_whatsapp:'Sin WhatsApp',
   };
   const RESP = {
-    participar:'Quiere participar', mas_info:'Más información', opt_out:'No desea mensajes', texto:'Escribió',
+    participar:'Quiere participar', interesado:'Estoy interesado', contacto:'Deseo ser contactado', asesor:'Hablar con un asesor', mas_info:'Más información', opt_out:'No desea mensajes', texto:'Escribió',
   };
   const ENVIO = { enviado:'Enviado', entregado:'Entregado', leido:'Leído', fallido:'Fallido' };
   const CLASIF = { caliente:'🔥 Caliente', interesado:'🟡 Interesado', potencial:'🔵 Potencial' };

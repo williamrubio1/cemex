@@ -17,7 +17,11 @@ WhatsApp Business y número) están en el portafolio de CETEX.
 ```
 src/
   index.js         # Express: webhook, /r/:token, paneles y APIs
-  conversacion.js  # bienvenida, cuestionario A–D, captura de datos y clasificación (función pura)
+  conversacion.js  # menú del chat, seminarios, preguntas frecuentes, "que me contacten",
+                   # cuestionario A–D y clasificación (función pura)
+  avisos.js        # aviso al asesor por WhatsApp (plantilla cetex_aviso_asesor) y páginas /a, /l
+  inactividad.js   # a los 10 min sin respuesta reenvía el último mensaje; luego se despide
+  chats.js         # consultas de /chat: solicitudes, conversaciones y transcripción
   normalizar.js    # limpia y valida nombre, correo, ciudad, empresa y cargo
   oferta.js        # capacitaciones (fechas, temario, valor + IVA), medios de pago y sus textos
   variables.js     # valores de las variables de cada plantilla y enlaces personalizados al asesor
@@ -48,6 +52,8 @@ docs/plantilla_cetex_whatsapp.md
 | `registros` | contacto × campaña: respuestas del cuestionario, datos normalizados, clasificación |
 | `campanas.tipo` | `invitacion` (plantilla + cuestionario) o `seguimiento` (plantilla de Utilidad a un segmento de `origen_campana_id`) |
 | `lotes`, `lote_contactos` | envíos masivos lanzados desde `/envios` |
+| `chats` | uno por contacto: paso del menú, datos que está dando, temporizador de inactividad (migración 008) |
+| `solicitudes` | para el asesor: botón que tocó (`tipo`), datos y estado del aviso (migraciones 008 y 009) |
 | `mensajes` | log de todo lo que entra y sale |
 | `eventos_procesados` | idempotencia del webhook |
 | `usuarios` | login de las vistas internas |
@@ -74,12 +80,37 @@ saca números que nunca se contactan (la línea de ventas 314 251 1033).
 
 ## Conversación
 
+### Chat con menú (desde nov. 2026)
+
+Quien escribe (con o sin campaña) recibe el saludo con las capacitaciones vigentes y:
+
+```
+[Ver seminarios] [Que me contacten] [Preguntas]   +   [Hablar con asesor] (enlace directo a su WhatsApp)
+Ver seminarios   → lista cerrada de las vigentes → PDF → [Quiero inscribirme] [Hablar con asesor] [Más opciones]
+Quiero inscribirme → formas de pago (o el asesor, si no tiene valor: Máster Class) + aviso al asesor
+Que me contacten → nombre · correo · país · carrera · sector laboral → solicitud + aviso al asesor
+Estoy interesado (plantilla) → los mismos datos → [Deseo ser contactado] [Hablar con un asesor] + aviso al asesor
+Preguntas        → valor · pago · certificado · modalidad · comprobante · empresas · fechas → respuesta + opciones
+```
+
+- Texto libre: palabras clave ("¿cuánto cuesta?", "quiero hablar con alguien", "info del
+  sagrilaft"…); si no se entiende, el menú. Siempre primero el PDF y luego las opciones.
+- **Inactividad** (`INACTIVIDAD_MIN`, 10): si el último mensaje pide elegir o responder, a
+  los 10 min se reenvía con "¿Sigues ahí?" y 10 min después va la despedida. Si dejó a
+  medias "Que me contacten", la solicitud queda **incompleta** y se avisa al asesor.
+- **Aviso al asesor** (plantilla de Utilidad `cetex_aviso_asesor` a `ASESOR_AVISO_NUMEROS`):
+  desea ser contactado, hablar con un asesor, quiere inscribirse e incompleta, con el botón *Ver
+  solicitud* (`/l/<token>`): ficha con los datos, *Llamar* y *Escribir por WhatsApp*. Sin repetir en 24 h. Todo se ve en `/chat`.
+- Campaña de una capacitación (navieros): el primer mensaje recibe su PDF y las opciones.
+
+### Plantilla de campaña
+
 Plantilla `cetex_capacitaciones_2026` (ver `docs/plantilla_cetex_whatsapp.md`) con 3
 respuestas rápidas: *Quiero participar* · *Más información* · *No deseo recibir mensajes*.
 
 ```
 Quiero participar  → valor + IVA y formas de pago [Inscribirme en línea] + comprobante [Enviar comprobante]
-Más información    → PDF de cada capacitación → [Quiero participar] (lo mismo de arriba) [Hablar con asesor]
+Más información    → PDF de cada capacitación → [Quiero inscribirme] [Hablar con asesor] [Más opciones]
 No deseo recibir…  → baja
 ```
 
@@ -114,9 +145,9 @@ Datos: nombre · correo · ciudad · empresa (si trabaja en una o se inscribe po
   se inscribe por una empresa o para varias personas.
 - Baja en cualquier momento ("salir", "no deseo recibir mensajes"); **ALTA** reactiva.
 - Quien escribe sin estar en la base se crea como contacto `ENTRANTE` (con su
-  nombre de perfil de WhatsApp) y recibe la bienvenida con los 3 botones.
+  nombre de perfil de WhatsApp) y recibe el saludo con el menú.
 - *Más información* envía solo el PDF de cada capacitación (ya trae fechas, temario,
-  conferencistas, valor y pago) y después [Quiero participar] [Hablar con asesor].
+  conferencistas, valor y pago) y después [Quiero inscribirme] [Hablar con asesor] [Más opciones].
 - Los PDF (`public/docs/`) se suben a Meta una vez y se reutiliza su id (Meta lo guarda
   30 días; se vuelve a subir a los 20). El bot espera el acuse de entrega de cada PDF
   antes del mensaje siguiente (máx. `ESPERA_DOCUMENTO_MS`, 20 s), para que no lleguen
@@ -199,6 +230,9 @@ según la calidad. Si Meta limita (códigos 131048/131049) la tanda se detiene s
   cargos, público que mejor responde por seminario previo, empresas interesadas
   y errores de entrega. Botón Imprimir / PDF.
 - `GET /envios` — pruebas y envío por lotes.
+- `GET /chat` — **Solicitudes** para el asesor (nuevas, incompletas, atendidas; estado del
+  aviso de WhatsApp; WhatsApp / Llamar / Marcar atendida) y **Conversaciones** (en qué paso
+  va cada persona, si espera respuesta, y la transcripción). Se actualiza cada 30 s.
 
 ## Webhook en Meta
 

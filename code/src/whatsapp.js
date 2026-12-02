@@ -81,9 +81,10 @@ async function registrarSalida(to, tipo, contenido, data) {
  * Componentes de la plantilla.
  * - `parametros` ([{ nombre, valor }], de campanas.variables): variables con nombre, en orden.
  * - Sin `parametros` (modo anterior): una variable = primer nombre, según TEMPLATE_PARAM_NAME.
- * - Si aplica, el token del botón de URL dinámica (índice detectado en Meta o TEMPLATE_URL_BOTON_INDEX).
+ * - Si aplica, el token en cada botón de URL dinámica (índices detectados en Meta; si no se pudo
+ *   consultar, `indicesDefecto` o TEMPLATE_URL_BOTON_INDEX).
  */
-function componentesPlantilla(nombre, urlToken, parametros, indiceUrl) {
+function componentesPlantilla(nombre, urlToken, parametros, indicesUrl, indicesDefecto) {
   const comps = [];
   if (Array.isArray(parametros)) {
     if (parametros.length) {
@@ -97,29 +98,32 @@ function componentesPlantilla(nombre, urlToken, parametros, indiceUrl) {
     if (TEMPLATE_PARAM_NAME) p.parameter_name = TEMPLATE_PARAM_NAME; // variable con nombre
     comps.push({ type: 'body', parameters: [p] });
   }
-  // indiceUrl: número = detectado en Meta · null = la plantilla no tiene URL dinámica ·
-  // undefined = no se pudo consultar (se usa TEMPLATE_URL_BOTON_INDEX).
-  const indice = indiceUrl === undefined ? URL_BTN_INDEX : indiceUrl === null ? '' : String(indiceUrl);
-  if (indice !== '' && urlToken) {
-    comps.push({
-      type: 'button',
-      sub_type: 'url',
-      index: indice,
-      parameters: [{ type: 'text', text: String(urlToken) }],
-    });
+  // indicesUrl: [..] = detectados en Meta ([] = la plantilla no tiene URL dinámica) ·
+  // undefined = no se pudo consultar (se usa indicesDefecto o TEMPLATE_URL_BOTON_INDEX).
+  const indices =
+    indicesUrl !== undefined ? indicesUrl : indicesDefecto || (URL_BTN_INDEX !== '' ? [URL_BTN_INDEX] : []);
+  if (urlToken) {
+    for (const i of indices) {
+      comps.push({
+        type: 'button',
+        sub_type: 'url',
+        index: String(i),
+        parameters: [{ type: 'text', text: String(urlToken) }],
+      });
+    }
   }
   return comps;
 }
 
 // ─── Estructura de las plantillas aprobadas en Meta ─────────
-// Se consulta en Meta si la plantilla tiene un botón de URL DINÁMICA (…/r/{{1}}): así el token
-// de cada persona solo se envía cuando la plantilla lo espera (si se manda a una plantilla con
+// Se consulta en Meta qué botones de la plantilla tienen URL DINÁMICA (…/r/{{1}}): así el token
+// de cada persona solo se envía a los botones que lo esperan (si se manda a una plantilla con
 // URL fija, Meta rechaza el envío). Se guarda 10 minutos.
 const VIDA_ESTRUCTURA_MS = 10 * 60 * 1000;
-const estructuras = new Map(); // "plantilla|idioma" -> { t, promesa: Promise<índice|null> }
+const estructuras = new Map(); // "plantilla|idioma" -> { t, promesa: Promise<{ indices, variables }|undefined> }
 
-/** Índice del botón de URL dinámica de la plantilla aprobada, o null si no tiene. */
-function botonUrlDinamico(plantilla, idioma) {
+/** Plantilla en Meta: índices de los botones de URL dinámica ([] si no tiene) y variables con nombre del cuerpo. */
+function estructuraPlantilla(plantilla, idioma) {
   if (!WABA_ID || !WHATSAPP_TOKEN || !plantilla) return Promise.resolve(undefined);
   const clave = `${plantilla}|${idioma}`;
   const e = estructuras.get(clave);
@@ -133,8 +137,11 @@ function botonUrlDinamico(plantilla, idioma) {
     const t = data.data.find((x) => x.name === plantilla && x.language === idioma);
     if (!t) return undefined;
     const botones = (t.components || []).find((c) => String(c.type).toUpperCase() === 'BUTTONS')?.buttons || [];
-    const i = botones.findIndex((b) => String(b.type).toUpperCase() === 'URL' && /\{\{1\}\}/.test(b.url || ''));
-    return i >= 0 ? i : null;
+    const indices = botones
+      .map((b, i) => (String(b.type).toUpperCase() === 'URL' && /\{\{1\}\}/.test(b.url || '') ? i : -1))
+      .filter((i) => i >= 0);
+    const cuerpo = (t.components || []).find((c) => String(c.type).toUpperCase() === 'BODY')?.text || '';
+    return { indices, variables: [...cuerpo.matchAll(/\{\{\s*(\w+)\s*\}\}/g)].map((m) => m[1]) };
   })();
   estructuras.set(clave, { t: Date.now(), promesa });
   promesa.catch(() => estructuras.delete(clave));
@@ -144,18 +151,28 @@ function botonUrlDinamico(plantilla, idioma) {
 /**
  * Plantilla de la campaña (único mensaje que se puede enviar fuera de la ventana de 24 h).
  * @param {string} to
- * @param {{plantilla:string, idioma?:string, nombre?:string, urlToken?:string, parametros?:{nombre:string,valor:string}[]|null}} o
+ * @param {{plantilla:string, idioma?:string, nombre?:string, urlToken?:string,
+ *          parametros?:{nombre:string,valor:string}[]|null, indicesUrlDefecto?:number[],
+ *          variablesDefecto?:string[]}} o
+ *   indicesUrlDefecto: botones de URL dinámica si no se puede leer la plantilla en Meta.
+ *   variablesDefecto: `parametros` trae de más; se envían solo los que la plantilla usa en Meta
+ *   (si no se puede leer, estos).
  */
 async function enviarPlantilla(to, o) {
   const nombre = o.plantilla || process.env.TEMPLATE_NAME;
   const idioma = o.idioma || process.env.TEMPLATE_LANG || 'es_CO';
-  let indiceUrl; // undefined si no se pudo consultar
+  let estructura; // undefined si no se pudo consultar
   try {
-    indiceUrl = await botonUrlDinamico(nombre, idioma);
+    estructura = await estructuraPlantilla(nombre, idioma);
   } catch (err) {
-    console.warn(`[whatsapp] no se pudo leer la plantilla ${nombre} en Meta (se usa TEMPLATE_URL_BOTON_INDEX):`, err.message);
+    console.warn(`[whatsapp] no se pudo leer la plantilla ${nombre} en Meta (se usan los botones por defecto):`, err.message);
   }
-  const components = componentesPlantilla(o.nombre, o.urlToken, o.parametros, indiceUrl);
+  let parametros = o.parametros;
+  if (o.variablesDefecto && Array.isArray(parametros)) {
+    const usa = estructura?.variables.length ? estructura.variables : o.variablesDefecto;
+    parametros = usa.map((v) => parametros.find((p) => p.nombre === v)).filter(Boolean);
+  }
+  const components = componentesPlantilla(o.nombre, o.urlToken, parametros, estructura?.indices, o.indicesUrlDefecto);
   // Encabezado con imagen: si existe public/docs/encabezados/<plantilla>.jpg|jpeg|png se envía
   // (subida a Meta una vez y reutilizada por id). Sin archivo, la plantilla va como antes.
   const imagen = await encabezadoImagen(nombre);
@@ -354,6 +371,7 @@ async function enviarDocumento(to, medio, archivo, leyenda) {
 module.exports = {
   BASE_URL,
   llamarAPI,
+  componentesPlantilla,
   enviarPlantilla,
   enviarTexto,
   enviarBotones,

@@ -265,3 +265,65 @@ VALUES ('navieros-regimen-sancionatorio-2026', 'invitacion', NULL,
         'https://wa.me/573142511033?text=Hola%2C%20recib%C3%AD%20la%20informaci%C3%B3n%20de%20la%20M%C3%A1ster%20Class%20del%20Nuevo%20R%C3%A9gimen%20Sancionatorio%20y%20tengo%20una%20consulta.',
         NULL, 0)
 ON DUPLICATE KEY UPDATE codigo = VALUES(codigo);
+
+-- ---------- Chat con menú, solicitudes de contacto y avisos al asesor (migración 008) ----------
+CREATE TABLE IF NOT EXISTS chats (
+  contacto_id     BIGINT UNSIGNED NOT NULL,
+  campana_id      INT UNSIGNED    NULL,                  -- campaña de la última respuesta (si hay)
+  paso            VARCHAR(20)     NOT NULL DEFAULT 'inicio', -- inicio | menu | nombre | correo | ciudad | profesion
+  pendiente       JSON            NULL,                  -- dato propuesto que espera confirmación
+  interes         VARCHAR(20)     NULL,                  -- último seminario que vio
+  solicitud_id    BIGINT UNSIGNED NULL,                  -- solicitud de contacto en curso
+  reenviar        JSON            NULL,                  -- último mensaje con opciones (recordatorio)
+  espera          VARCHAR(12)     NULL,                  -- recordar | despedir | NULL
+  espera_hasta    DATETIME        NULL,                  -- UTC
+  ultimo_in       DATETIME        NULL,
+  ultimo_out      DATETIME        NULL,
+  actualizado_en  DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (contacto_id),
+  KEY idx_chats_espera (espera, espera_hasta),
+  KEY idx_chats_ultimo_in (ultimo_in),
+  CONSTRAINT fk_chats_contacto FOREIGN KEY (contacto_id) REFERENCES contactos (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS solicitudes (
+  id              BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  tipo            VARCHAR(12)     NOT NULL,              -- botón: interesado | contacto | asesor | inscripcion
+  contacto_id     BIGINT UNSIGNED NOT NULL,
+  campana_id      INT UNSIGNED    NULL,
+  celular         VARCHAR(20)     NOT NULL,
+  nombre          VARCHAR(160)    NULL,
+  correo          VARCHAR(255)    NULL,
+  ciudad          VARCHAR(80)     NULL,
+  pais            VARCHAR(80)     NULL,                  -- migración 009
+  profesion       VARCHAR(120)    NULL,                  -- carrera o profesión
+  sector          VARCHAR(120)    NULL,                  -- sector laboral (migración 009)
+  interes         VARCHAR(20)     NULL,                  -- cierre | sagrilaft | sancionatorio
+  estado          VARCHAR(12)     NOT NULL DEFAULT 'incompleta', -- incompleta | nueva | atendida
+  token           VARCHAR(16)     NOT NULL,              -- /a/<token> y /l/<token> del aviso
+  aviso_wamid     VARCHAR(128)    NULL,
+  aviso_estado    VARCHAR(20)     NULL,                  -- enviado | entregado | leido | fallido
+  aviso_error     VARCHAR(255)    NULL,
+  aviso_en        DATETIME        NULL,
+  asesor_clic_en  DATETIME        NULL,
+  creada_en       DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  completada_en   DATETIME        NULL,
+  atendida_en     DATETIME        NULL,
+  atendida_por    VARCHAR(60)     NULL,
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_solicitudes_token (token),
+  KEY idx_solicitudes_estado (estado, creada_en),
+  KEY idx_solicitudes_contacto (contacto_id, tipo),
+  KEY idx_solicitudes_aviso (aviso_wamid),
+  CONSTRAINT fk_solicitudes_contacto FOREIGN KEY (contacto_id) REFERENCES contactos (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ---------- Recordatorio Máster Class, botón "Estoy interesado" (migración 009) ----------
+INSERT INTO campanas (codigo, tipo, origen_campana_id, nombre, plantilla, idioma, variables,
+                      seminario, fechas, horario, url_inscripcion, detalle, activa)
+VALUES ('recordatorio-master-class-2026', 'invitacion', NULL,
+        'Recordatorio Máster Class Régimen Sancionatorio 2026', 'cetex_recordatorio_master_class', 'es_CO', 'nombre',
+        'Máster Class Nuevo Régimen Sancionatorio (Ley 2586 de 2026)', 'Dic 3', '5:00 a 9:00 p. m.',
+        'https://wa.me/573142511033?text=Hola%2C%20recib%C3%AD%20el%20recordatorio%20de%20la%20M%C3%A1ster%20Class%20del%20Nuevo%20R%C3%A9gimen%20Sancionatorio%20y%20tengo%20una%20consulta.',
+        NULL, 0)
+ON DUPLICATE KEY UPDATE codigo = VALUES(codigo);

@@ -123,6 +123,7 @@ const cursosDe = (interes) => {
  */
 const CURSO_DE_PLANTILLA = {
   cetex_info_regimen_sancionatorio: 'sancionatorio',
+  cetex_recordatorio_master_class: 'sancionatorio',
 };
 const cursoDeCampana = (campana) => CURSOS[CURSO_DE_PLANTILLA[campana?.plantilla]] || null;
 
@@ -147,13 +148,18 @@ const resumen = (c) =>
 /** Texto que acompaña el PDF (el PDF ya trae fechas, temario, conferencistas, valor y pago). */
 const leyendaPdf = (c) => `📄 *${c.titulo}*\n${c.enPdf || 'Fechas, temario, conferencistas, valor y formas de pago.'}`;
 
-/** Formas de pago (va con el botón "Inscribirme en línea" = página de inscripción). */
-const inscripcion = (cursos, encabezado) =>
-  `${encabezado}\n\n${cursos.map((c) => `${c.icono} *${c.titulo}*\n💲 ${valorDe(c)}`).join('\n\n')}\n\n` +
+/** Las tres formas de pago. Con `conBoton` la página va en el botón "Inscribirme en línea". */
+const formasPago = ({ conBoton = true } = {}) =>
   '*Formas de pago*\n' +
-  '1️⃣ *Página de CETEX:* inscríbete y paga en línea tocando *Inscribirme en línea*.\n' +
+  (conBoton
+    ? '1️⃣ *Página de CETEX:* inscríbete y paga en línea tocando *Inscribirme en línea*.\n'
+    : `1️⃣ *Página de CETEX:* inscríbete y paga en línea en ${PAGO.web}\n`) +
   `2️⃣ *Datáfono virtual Wompi* (todas las tarjetas de crédito):\n${PAGO.wompi}\n` +
   `3️⃣ *Transferencia a ${PAGO.banco}*\n${PAGO.cuenta}\nA nombre de ${PAGO.titular}\nNIT ${PAGO.nit}`;
+
+/** Formas de pago (va con el botón "Inscribirme en línea" = página de inscripción). */
+const inscripcion = (cursos, encabezado) =>
+  `${encabezado}\n\n${cursos.map((c) => `${c.icono} *${c.titulo}*\n💲 ${valorDe(c)}`).join('\n\n')}\n\n` + formasPago();
 
 /** Envío del comprobante (va con el botón "Enviar comprobante"). */
 const comprobante = () =>
@@ -170,6 +176,66 @@ const cotizacion = (cursos, encabezado) =>
 /** Enlace de respaldo (sin /r/<token>) para enviar el comprobante al WhatsApp de ventas. */
 const waComprobante = () => `https://wa.me/${WA_NUMERO}?text=${encodeURIComponent('Hola, CETEX. Te envío el comprobante de pago de mi inscripción.')}`;
 
+// ─── Menú del chat ──────────────────────────────────────────
+
+/** Filas de la lista "Ver seminarios" (máx. 24 caracteres el título y 72 la descripción). */
+const filaCurso = (c) => ({ id: `s_${c.clave}`, title: c.corto, description: `${c.fechas} · ${c.horario}` });
+
+/** Lista de capacitaciones con fechas y horario (saludo y pregunta "Fechas y horarios"). */
+const agenda = (cursos) => cursos.map((c) => `${c.icono} *${c.titulo}*\n📅 ${c.fechas}\n🕔 ${c.horario}`).join('\n\n');
+
+/**
+ * Preguntas frecuentes. Las respuestas salen solo de los datos de arriba (CURSOS y PAGO):
+ * nada que CETEX no haya confirmado. `boton` = respuesta que va con un botón de enlace.
+ */
+const PREGUNTAS_FRECUENTES = [
+  { id: 'f_valor', title: '¿Cuánto cuesta?', description: 'Valor de cada capacitación' },
+  { id: 'f_pago', title: '¿Cómo pago?', description: 'Página, Wompi o transferencia' },
+  { id: 'f_certificado', title: '¿Dan certificado?', description: 'Qué incluye cada capacitación' },
+  { id: 'f_modalidad', title: '¿Es virtual?', description: 'Modalidad, duración y acceso' },
+  { id: 'f_comprobante', title: 'Ya pagué, ¿qué sigue?', description: 'Cómo enviar el comprobante' },
+  { id: 'f_empresa', title: 'Para empresa o grupo', description: 'Cotización empresarial' },
+  { id: 'f_fechas', title: 'Fechas y horarios', description: 'Cuándo son las capacitaciones' },
+];
+
+/**
+ * Respuesta a una pregunta frecuente sobre `cursos` (vigentes).
+ * @returns {{ texto: string, boton?: 'comprobante'|'asesor' }}
+ */
+function respuestaFrecuente(id, cursos) {
+  const lista = (f) => cursos.map((c) => `${c.icono} *${c.corto}:* ${f(c)}`).join('\n');
+  switch (id) {
+    case 'f_valor': {
+      const conPrecio = cursos.some((c) => c.valor);
+      return {
+        texto:
+          `💲 *Valor por participante*\n${lista(valorDe)}` +
+          (conPrecio ? '\n\nPara empresas o grupos, un asesor te prepara la cotización.' : ''),
+      };
+    }
+    case 'f_pago':
+      return { texto: formasPago({ conBoton: false }) + `\n\nDespués de pagar, envía el comprobante a ${PAGO.correo}.` };
+    case 'f_certificado': {
+      const todos = cursos.every((c) => /certificado/i.test(c.incluye || ''));
+      return { texto: `🎓 ${todos ? 'Sí. ' : ''}Esto incluye cada capacitación:\n${lista((c) => `${c.incluye}.`)}` };
+    }
+    case 'f_modalidad':
+      return {
+        texto:
+          `💻 *Modalidad*\n${lista((c) => `${c.modalidad} · ${c.duracion}.`)}\n\n` +
+          'Con el pago confirmado te enviamos tu usuario y contraseña para ingresar a la capacitación.',
+      };
+    case 'f_comprobante':
+      return { texto: comprobante(), boton: 'comprobante' };
+    case 'f_empresa':
+      return { texto: cotizacion(cursos, '🏢 *Inscripción para empresas y grupos*'), boton: 'asesor' };
+    case 'f_fechas':
+      return { texto: `📅 *Fechas y horarios*\n\n${agenda(cursos)}` };
+    default:
+      return null;
+  }
+}
+
 module.exports = {
   CURSOS,
   PAGO,
@@ -183,4 +249,8 @@ module.exports = {
   comprobante,
   cotizacion,
   waComprobante,
+  filaCurso,
+  agenda,
+  PREGUNTAS_FRECUENTES,
+  respuestaFrecuente,
 };

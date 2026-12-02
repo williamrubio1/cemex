@@ -12,7 +12,7 @@ const q = async (s, p = []) => (await db.pool.query(s, p))[0];
 const num = (o) => Object.fromEntries(Object.entries(o || {}).map(([k, v]) => [k, Number(v) || 0]));
 const TZ = "'+00:00', '-05:00'";
 
-const INTERESADO = "(e.respuesta IN ('mas_info','participar') OR e.clic_en IS NOT NULL)";
+const INTERESADO = "(e.respuesta IN ('mas_info','participar','interesado','contacto','asesor') OR e.clic_en IS NOT NULL)";
 
 async function resumen(f = {}) {
   const campana = await campanaDe(db, f);
@@ -29,7 +29,7 @@ async function resumen(f = {}) {
        SUM(e.respondido_en IS NOT NULL OR e.clic_en IS NOT NULL) AS respondieron,
        SUM(${INTERESADO})                               AS interesados,
        SUM(e.respuesta = 'mas_info' AND e.clic_en IS NULL) AS mas_info,  -- excluyente con participar
-       SUM(e.respuesta = 'participar' OR e.clic_en IS NOT NULL) AS participar,
+       SUM(e.respuesta IN ('participar','interesado','contacto','asesor') OR e.clic_en IS NOT NULL) AS participar,
        SUM(e.clic_en IS NOT NULL)                       AS clics,
        SUM(e.respuesta = 'opt_out')                     AS opt_out,
        SUM(e.respuesta = 'texto')                       AS texto,

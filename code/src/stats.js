@@ -42,9 +42,9 @@ async function resumen(campanaId) {
        SUM(estado_envio = 'fallido' AND error_code = 131026)      AS sin_whatsapp,
        SUM(estado_envio = 'enviado')                              AS sin_confirmar,
        SUM(respondido_en IS NOT NULL OR clic_en IS NOT NULL)      AS respondieron,
-       SUM(respuesta IN ('mas_info','participar') OR clic_en IS NOT NULL) AS interesados,
+       SUM(respuesta IN ('mas_info','participar','interesado','contacto','asesor') OR clic_en IS NOT NULL) AS interesados,
        SUM(respuesta = 'mas_info' AND clic_en IS NULL)            AS mas_info,  -- excluyente con participar
-       SUM(respuesta = 'participar' OR clic_en IS NOT NULL)       AS participar,
+       SUM(respuesta IN ('participar','interesado','contacto','asesor') OR clic_en IS NOT NULL) AS participar,
        SUM(clic_en IS NOT NULL)                                   AS clics,
        SUM(respuesta = 'opt_out')                                 AS opt_out,
        SUM(respuesta = 'texto')                                   AS texto
@@ -96,7 +96,7 @@ async function resumen(campanaId) {
     `SELECT SUBSTRING_INDEX(COALESCE(k.hoja_origen, 'Sin hoja'), '; ', 1) AS hoja,
             COUNT(*)                                                    AS enviados,
             SUM(e.entregado_en IS NOT NULL)                             AS entregados,
-            SUM(e.respuesta IN ('mas_info','participar') OR e.clic_en IS NOT NULL) AS interesados,
+            SUM(e.respuesta IN ('mas_info','participar','interesado','contacto','asesor') OR e.clic_en IS NOT NULL) AS interesados,
             SUM(e.respuesta = 'opt_out')                                AS opt_out
      ${EV}
      GROUP BY hoja ORDER BY enviados DESC`,

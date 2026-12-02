@@ -324,6 +324,160 @@ async function crearContactoEntrante(celular, nombrePerfil) {
   return getContactoPorCelular(celular);
 }
 
+async function getContacto(id) {
+  const rows = await query('SELECT * FROM contactos WHERE id = ? LIMIT 1', [id]);
+  return rows[0] || null;
+}
+
+// ─── Chat: menú, datos que está dando e inactividad (migración 008) ─────
+
+async function getChat(contactoId) {
+  const rows = await query('SELECT * FROM chats WHERE contacto_id = ? LIMIT 1', [contactoId]);
+  return rows[0] || null;
+}
+
+const COLS_CHAT = new Set([
+  'campana_id', 'paso', 'pendiente', 'interes', 'solicitud_id', 'reenviar', 'espera', 'espera_hasta', 'ultimo_in', 'ultimo_out',
+]);
+const JSON_CHAT = new Set(['pendiente', 'reenviar']);
+
+/** Crea o actualiza el chat del contacto con las columnas permitidas (undefined = no se toca). */
+async function guardarChat(contactoId, campos) {
+  const claves = Object.keys(campos).filter((k) => COLS_CHAT.has(k) && campos[k] !== undefined);
+  if (claves.length === 0) return;
+  const valores = claves.map((k) =>
+    JSON_CHAT.has(k) ? (campos[k] == null ? null : JSON.stringify(campos[k])) : campos[k] ?? null
+  );
+  await pool.execute(
+    `INSERT INTO chats (contacto_id, ${claves.map((k) => `\`${k}\``).join(', ')})
+     VALUES (?, ${claves.map(() => '?').join(', ')})
+     ON DUPLICATE KEY UPDATE ${claves.map((k) => `\`${k}\` = VALUES(\`${k}\`)`).join(', ')}`,
+    [contactoId, ...valores]
+  );
+}
+
+/** La persona escribió: se apaga el temporizador de inactividad. */
+async function pararEspera(contactoId) {
+  await pool.execute('UPDATE chats SET espera = NULL, espera_hasta = NULL WHERE contacto_id = ?', [contactoId]);
+}
+
+// ─── Solicitudes para el asesor ─────────────────────────────
+// tipo = botón que tocó: interesado (aún no elige) | contacto | asesor | inscripcion
+
+const LARGO_SOLICITUD = { tipo: 12, nombre: 160, correo: 255, ciudad: 80, pais: 80, profesion: 120, sector: 120, interes: 20 };
+const camposSolicitud = (campos = {}) =>
+  Object.keys(campos)
+    .filter((k) => k in LARGO_SOLICITUD && campos[k] !== undefined)
+    .map((k) => [k, campos[k] == null ? null : String(campos[k]).slice(0, LARGO_SOLICITUD[k])]);
+
+/** Crea una solicitud (con su token para los botones del aviso). Devuelve el id. */
+async function crearSolicitud({ tipo, contacto, campanaId = null, estado = 'incompleta', campos = {} }) {
+  const pares = camposSolicitud(campos).filter(([k]) => k !== 'tipo');
+  for (let intento = 0; ; intento++) {
+    try {
+      const [res] = await pool.execute(
+        `INSERT INTO solicitudes (tipo, contacto_id, campana_id, celular, estado, token, creada_en, completada_en
+           ${pares.map(([k]) => `, \`${k}\``).join('')})
+         VALUES (?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(), ${estado === 'nueva' ? 'UTC_TIMESTAMP()' : 'NULL'}
+           ${pares.map(() => ', ?').join('')})`,
+        [tipo, contacto.id, campanaId, contacto.celular, estado, tokenAleatorio(), ...pares.map(([, v]) => v)]
+      );
+      return res.insertId;
+    } catch (err) {
+      if (err.code !== 'ER_DUP_ENTRY' || intento >= 2) throw err; // token repetido: otro
+    }
+  }
+}
+
+/** Actualiza los datos (y el estado) de una solicitud. */
+async function actualizarSolicitud(id, campos = {}, estado = null) {
+  const pares = camposSolicitud(campos);
+  const set = pares.map(([k]) => `\`${k}\` = ?`);
+  const valores = pares.map(([, v]) => v);
+  if (estado) {
+    set.push('estado = ?');
+    valores.push(estado);
+    if (estado === 'nueva') set.push('completada_en = COALESCE(completada_en, UTC_TIMESTAMP())');
+  }
+  if (!set.length) return;
+  await pool.execute(`UPDATE solicitudes SET ${set.join(', ')} WHERE id = ?`, [...valores, id]);
+}
+
+async function getSolicitud(id) {
+  const rows = await query('SELECT * FROM solicitudes WHERE id = ? LIMIT 1', [id]);
+  return rows[0] || null;
+}
+
+/** Solicitud por el token de los botones del aviso (vence a los 30 días). */
+async function solicitudPorToken(token) {
+  const rows = await query(
+    'SELECT * FROM solicitudes WHERE token = ? AND creada_en > UTC_TIMESTAMP() - INTERVAL 30 DAY LIMIT 1',
+    [String(token)]
+  );
+  return rows[0] || null;
+}
+
+/** Última solicitud con los datos completos (si toca un botón después de la despedida). */
+async function ultimaSolicitud(contactoId) {
+  const rows = await query(
+    `SELECT * FROM solicitudes WHERE contacto_id = ? AND tipo IN ('interesado','contacto','asesor') AND sector IS NOT NULL
+       AND creada_en > UTC_TIMESTAMP() - INTERVAL 3 DAY ORDER BY id DESC LIMIT 1`,
+    [contactoId]
+  );
+  return rows[0] || null;
+}
+
+/** ¿Ya hay una solicitud igual (persona, tipo y seminario) en las últimas 24 h? */
+async function solicitudReciente(contactoId, tipo, interes) {
+  const rows = await query(
+    `SELECT id FROM solicitudes WHERE contacto_id = ? AND tipo = ? AND interes <=> ?
+       AND creada_en > UTC_TIMESTAMP() - INTERVAL 24 HOUR LIMIT 1`,
+    [contactoId, tipo, interes ?? null]
+  );
+  return rows[0] || null;
+}
+
+/** ¿Ya se avisó al asesor de otra solicitud igual en las últimas 24 h? */
+async function avisoReciente(s, estados) {
+  const rows = await query(
+    `SELECT id FROM solicitudes WHERE contacto_id = ? AND tipo = ? AND interes <=> ? AND id <> ?
+       AND estado IN (${estados.map(() => '?').join(', ')}) AND aviso_en > UTC_TIMESTAMP() - INTERVAL 24 HOUR LIMIT 1`,
+    [s.contacto_id, s.tipo, s.interes ?? null, s.id, ...estados]
+  );
+  return rows[0] || null;
+}
+
+/** Resultado del envío del aviso al asesor. */
+async function marcarAviso(id, { wamid, error }) {
+  await pool.execute(
+    `UPDATE solicitudes SET aviso_wamid = ?, aviso_estado = ?, aviso_error = ?, aviso_en = UTC_TIMESTAMP() WHERE id = ?`,
+    [wamid || null, wamid ? 'enviado' : 'fallido', error ? String(error).slice(0, 255) : null, id]
+  );
+}
+
+/** Acuse de Meta del aviso al asesor (entregado / leído / fallido). Sin efecto si no es un aviso. */
+async function aplicarAcuseAviso(st) {
+  if (st.status === 'failed') {
+    const e = (st.errors && st.errors[0]) || {};
+    const texto = `${e.code || ''} ${e.title || e.message || ''}`.trim().slice(0, 255) || null;
+    await pool.execute(`UPDATE solicitudes SET aviso_estado = 'fallido', aviso_error = ? WHERE aviso_wamid = ?`, [texto, st.id]);
+  } else if (st.status === 'delivered') {
+    await pool.execute(
+      `UPDATE solicitudes SET aviso_estado = 'entregado' WHERE aviso_wamid = ? AND (aviso_estado IS NULL OR aviso_estado = 'enviado')`,
+      [st.id]
+    );
+  } else if (st.status === 'read') {
+    await pool.execute(`UPDATE solicitudes SET aviso_estado = 'leido' WHERE aviso_wamid = ? AND COALESCE(aviso_estado, '') <> 'fallido'`, [
+      st.id,
+    ]);
+  }
+}
+
+/** El asesor tocó "Escribir por WhatsApp" o "Llamar" en el aviso. */
+async function registrarClicAsesor(id) {
+  await pool.execute('UPDATE solicitudes SET asesor_clic_en = COALESCE(asesor_clic_en, UTC_TIMESTAMP()) WHERE id = ?', [id]);
+}
+
 // ─── Log e idempotencia ─────────────────────────────────────
 
 /** Registra un mensaje en el log de auditoría. */
@@ -377,4 +531,18 @@ module.exports = {
   getRegistro,
   guardarRegistro,
   crearContactoEntrante,
+  getContacto,
+  getChat,
+  guardarChat,
+  pararEspera,
+  crearSolicitud,
+  actualizarSolicitud,
+  getSolicitud,
+  ultimaSolicitud,
+  solicitudPorToken,
+  solicitudReciente,
+  avisoReciente,
+  marcarAviso,
+  aplicarAcuseAviso,
+  registrarClicAsesor,
 };

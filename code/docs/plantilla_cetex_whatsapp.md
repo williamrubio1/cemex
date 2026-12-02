@@ -140,12 +140,94 @@ Pie: `cetex.com.co`. Botones: `Hablar con un asesor` (URL) · `No deseo recibir 
 URL del botón: dinámica `https://cetex.soluctiasas.com/r/{{1}}` (mide el clic) o estática
 `https://cetex.soluctiasas.com/c/navieros-regimen-sancionatorio-2026`.
 
-En esta campaña el bot **solo habla de la Máster Class** (`CURSO_DE_PLANTILLA` en `src/oferta.js`) y
-**no muestra precio**: si la persona escribe, la primera vez recibe el PDF de la Máster Class (fecha,
-horario, conferencista, temario) y el enlace al WhatsApp del asesor, que da el valor; si vuelve a
-escribir, solo el enlace.
+En esta campaña la Máster Class va primero (`CURSO_DE_PLANTILLA` en `src/oferta.js`) y **no se
+muestra precio**: si la persona escribe, la primera vez recibe el PDF de la Máster Class (fecha,
+horario, conferencista, temario) y las opciones [Quiero inscribirme] [Hablar con asesor] [Más
+opciones]; *Quiero inscribirme* la lleva al WhatsApp del asesor, que da el valor. Después sigue el
+menú normal del chat.
 
 Público (sin campo de profesión): en `/envios` → *Seminario previo contiene*, varias palabras
 separadas por coma, p. ej. `aduan, comercio exterior, importa, franca, arancel, arencel, incoterms,
 transporte, logistic, cadena de abastec, plan vallejo, certificados de origen, negocios internacionales,
 oea, empaques` (≈ 876 contactos en nov. 2026, sin bajas ni números sin WhatsApp).
+
+## `cetex_recordatorio_master_class` (campaña `recordatorio-master-class-2026`, migración 009)
+
+Categoría **Marketing** · Español (Colombia) `es_CO` · variable `{{nombre}}` (ejemplo `William`).
+Encabezado: **Imagen** (`public/docs/encabezados/cetex_recordatorio_master_class.jpeg`, la pieza de la Máster Class).
+
+```
+Hola, {{nombre}}. Te compartimos la información de la Máster Class de este jueves 3 de diciembre.
+
+Si tienes interés o alguna pregunta, toca *Estoy interesado* y un asesor de CETEX te atiende.
+```
+Pie: `cetex.com.co`. Botones (los 2 de **respuesta rápida**): `Estoy interesado` · `No deseo recibir mensajes`.
+
+Flujo: *Estoy interesado* → nombre, correo, país, carrera y sector laboral (lo que ya está en la base
+solo se confirma) → **[Deseo ser contactado] [Hablar con un asesor]** → aviso al asesor con los datos
+y el botón que tocó. WhatsApp admite máx. 20 caracteres por botón del chat ("Quiero ser contactado"
+tiene 21). En la plataforma: `/chat` → *Solicitudes* (columna *Botón*) y `/respuestas` (columna *Respuesta*).
+
+## Aviso al asesor: `cetex_aviso_asesor` (chat, migración 008)
+
+No es una campaña: la plataforma la envía al WhatsApp del asesor (`ASESOR_AVISO_NUMEROS`, por
+defecto 314 251 1033) cuando en el chat alguien deja sus datos y elige *Deseo ser contactado* o
+*Hablar con un asesor*, toca *Quiero inscribirme*, o deja la solicitud a medias. Todo queda también en `/chat`.
+La plataforma envía solo las variables que la plantilla tenga en Meta. La primera versión (8 variables y
+2 botones, `/a/{{1}}` y `/l/{{1}}`) también funciona si Meta la aprueba.
+
+| Campo | Valor |
+|---|---|
+| Categoría | **Utilidad** |
+| Nombre | `cetex_aviso_asesor` |
+| Idioma | Español (Colombia) — `es_CO` |
+| Encabezado y pie | Ninguno |
+
+### Cuerpo (variables con nombre)
+
+```
+Hola. El chat de CETEX registró una nueva solicitud y está pendiente de atención por el equipo de asesores.
+
+Persona: {{nombre}}
+Solicitud: {{solicitud}}
+Capacitación: {{seminario}}
+
+Abre la ficha para consultar los datos que la persona dejó en el chat y darle respuesta. Este es un mensaje automático de la plataforma de atención de CETEX.
+```
+
+Ejemplos para Meta: `nombre` = `Ana María López` · `solicitud` = `Desea ser contactado(a)` ·
+`seminario` = `Máster Class: Nuevo Régimen Sancionatorio`.
+
+`{{solicitud}}` puede ser: `Desea ser contactado(a)`, `Eligió hablar con un asesor`, `Quiere inscribirse`,
+`Está interesado(a) y dejó sus datos` (no eligió botón) o `Dejó sus datos incompletos`.
+
+### Botón (uno, **URL dinámica**)
+
+| Texto | URL | Ejemplo para Meta |
+|---|---|---|
+| `Ver solicitud` | `https://cetex.soluctiasas.com/l/{{1}}` | `https://cetex.soluctiasas.com/l/abc123` |
+
+- `{{1}}` es el token de la solicitud (lo pone la plataforma). Abre la ficha con celular, correo, país,
+  carrera, sector laboral y seminario, y los botones *Escribir por WhatsApp* y *Llamar*.
+- La primera vez que se abre queda en `/chat` (columna *Aviso WhatsApp*: "Abierto hace …"). El enlace
+  vence a los 30 días.
+- Sin la plantilla aprobada (error `132xxx`) el aviso se intenta como texto normal, con todos los datos:
+  solo llega si el asesor le escribió al número del bot en las últimas 24 h. El error se ve en `/chat`.
+- No se repite: un aviso por solicitud (otro si después elige el otro botón), y ninguno si ya se avisó
+  otra igual (persona, tipo y seminario) en las últimas 24 h.
+
+## Chat con menú (respuestas del bot, sin plantilla)
+
+Lo que el bot responde dentro de la ventana de 24 h (gratis; sin precios en plantillas):
+
+```
+Saludo   [Ver seminarios] [Que me contacten] [Preguntas]  +  [Hablar con asesor] (enlace)
+         "Si no deseas recibir más mensajes, escribe SALIR."
+Ver seminarios   → lista de las capacitaciones vigentes → PDF → [Quiero inscribirme] [Hablar con asesor] [Más opciones]
+Que me contacten → nombre, correo, país, carrera, sector laboral (si la base ya los tiene, solo se confirman)
+Preguntas        → ¿Cuánto cuesta? · ¿Cómo pago? · ¿Dan certificado? · ¿Es virtual? ·
+                   Ya pagué, ¿qué sigue? · Para empresa o grupo · Fechas y horarios
+```
+
+Si la persona no responde en 10 min (`INACTIVIDAD_MIN`), se le reenvía el último mensaje con
+"¿Sigues ahí?"; 10 min después, la despedida ("…cuando quieras retomarla, escríbenos *Hola*").

@@ -45,6 +45,9 @@ const ESTADO_ETIQ = {
 };
 const RESPUESTA_ETIQ = {
   participar: 'Quiere participar',
+  interesado: 'Estoy interesado',
+  contacto: 'Deseo ser contactado',
+  asesor: 'Hablar con un asesor',
   mas_info: 'Pidió más información',
   opt_out: 'No desea mensajes',
   texto: 'Escribió un mensaje',

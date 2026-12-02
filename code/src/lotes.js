@@ -662,6 +662,7 @@ async function prueba({ campana: campanaId, numeros, nombre }) {
           [campana.id, c.id]
         );
         await q('DELETE FROM registros WHERE campana_id = ? AND contacto_id = ?', [campana.id, c.id]);
+        await q('DELETE FROM chats WHERE contacto_id = ?', [c.id]).catch(() => {}); // tabla de la migración 008
       }
       const saludo =
         parametros?.find((p) => p.nombre === 'nombre')?.valor || c.primer_nombre || process.env.TEMPLATE_NOMBRE_DEFECTO || 'estimado(a)';

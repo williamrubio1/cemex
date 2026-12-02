@@ -113,4 +113,24 @@ async function enlaceComprobante(campana, contactoId) {
   return `https://wa.me/${WA_NUMERO}?text=${encodeURIComponent(texto)}`;
 }
 
-module.exports = { parametrosPlantilla, enlaceAsesor, enlaceComprobante, listaVariables, CAPACITACION, valores };
+/**
+ * Enlace al WhatsApp del asesor cuando la persona no llega por una campaña (escribió directo):
+ * "Hola, CETEX. Vengo del chat y tengo una consulta[ sobre …]. Soy <nombre>."
+ */
+function enlaceAsesorChat(contacto, interes) {
+  const nombre = contacto?.nombre ? tipoTitulo(contacto.nombre) : '';
+  const sobre = CAPACITACION[interes] ? ` sobre ${CAPACITACION[interes]}` : '';
+  const texto = `Hola, CETEX. Vengo del chat y tengo una consulta${sobre}.${nombre ? ` Soy ${nombre}.` : ''}`;
+  return `https://wa.me/${WA_NUMERO}?text=${encodeURIComponent(texto)}`;
+}
+
+module.exports = {
+  parametrosPlantilla,
+  enlaceAsesor,
+  enlaceComprobante,
+  enlaceAsesorChat,
+  listaVariables,
+  CAPACITACION,
+  valores,
+  limpio,
+};

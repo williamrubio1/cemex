@@ -6,7 +6,7 @@
  *
  *   campana     id de la campaña (obligatorio; el servidor pone la activa si falta)
  *   estado      estado del contacto, uno o varios separados por coma
- *   respuesta   interesados | mas_info | participar | clic | opt_out | texto | sin_respuesta
+ *   respuesta   interesados | mas_info | participar | interesado | contacto | asesor | clic | opt_out | texto | sin_respuesta
  *   entrega     no_enviado | enviado | entregado | leido | fallido | sin_whatsapp
  *   hoja        hoja de origen del Excel ("PRUEBA" muestra los números de prueba, ocultos por defecto)
  *   ciudad      ciudad / región deducida ("Sin ciudad" = sin dato)
@@ -67,12 +67,15 @@ function filtro(f = {}, campana) {
 
   switch (f.respuesta) {
     case 'interesados':
-      where.push("(e.respuesta IN ('mas_info','participar') OR e.clic_en IS NOT NULL)");
+      where.push("(e.respuesta IN ('mas_info','participar','interesado','contacto','asesor') OR e.clic_en IS NOT NULL)");
       break;
     case 'participar':
-      where.push("(e.respuesta = 'participar' OR e.clic_en IS NOT NULL)");
+      where.push("(e.respuesta IN ('participar','interesado','contacto','asesor') OR e.clic_en IS NOT NULL)");
       break;
     case 'mas_info':
+    case 'interesado': // botón exacto
+    case 'contacto':
+    case 'asesor':
     case 'opt_out':
     case 'texto':
       where.push('e.respuesta = ?');
